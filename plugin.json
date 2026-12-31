@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "counterparts",
+  "version": "1.0.0",
+  "description": "A mind of its own for your AI, not just a memory. It writes down what mattered in its own words, lets the rest fade, and picks up where you left off.",
+  "author": {
+    "name": "Resonant Ventures LLC",
+    "url": "https://counterparts.ai"
+  },
+  "homepage": "https://counterparts.ai",
+  "repository": "https://github.com/counterparts-ai/counterparts-hermes",
+  "keywords": ["counterparts", "memory", "long-term-memory", "mcp", "model-context-protocol"],
+  "extensions": {
+    "com.nousresearch.hermes": {
+      "servers": {
+        "counterparts": { "trust": "untrusted" }
+      }
+    }
+  }
+}
