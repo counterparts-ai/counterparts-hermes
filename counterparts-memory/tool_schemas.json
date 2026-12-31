@@ -586,10 +586,6 @@
       "minimum": -1,
       "description": "The version your read gave (-1: no page)."
      },
-     "session": {
-      "type": "string",
-      "description": "Only when day's end asks, the id it named."
-     },
      "cites": {
       "type": "array",
       "items": {

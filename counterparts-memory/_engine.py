@@ -30,8 +30,6 @@ SCHEMA_FILE = Path(__file__).with_name("tool_schemas.json")
 CORE_TOOLS = ("remember", "recall", "delete_memory", "self_page", "session_end")
 # The server tool each provider tool is sent to.
 SERVER_TOOL = {"delete_memory": "remember"}
-# Tools whose `session` is only for a special case the model is told about: left alone.
-NO_SESSION_INJECT = {"self_page"}
 
 DELETE_MEMORY_SCHEMA: dict[str, Any] = {
     "name": "delete_memory",
@@ -331,7 +329,7 @@ class Engine:
         if name == "delete_memory":
             removal = {k: args[k] for k in ("id", "undo", "now") if k in args}
             args = {"remove": removal}
-        if name not in NO_SESSION_INJECT and not args.get("session"):
+        if not args.get("session"):
             args["session"] = sess.cp_session
         result = self._call(SERVER_TOOL.get(name, name), args)
         return format_tool_result(result)

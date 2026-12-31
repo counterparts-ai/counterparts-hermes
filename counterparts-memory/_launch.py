@@ -181,13 +181,12 @@ def launches(
     found: list[Launch] = []
     if rt["installed"] and can_run(rt):
         found.append(Launch("counterparts-mcp on PATH", [rt["installed"], *tail], env, cwd))
-    if rt["bun"]:
-        found.append(Launch("bun x", [rt["bun"], "x", "--package", PACKAGE, BIN, *tail], env, cwd))
-    if rt["npx"] and can_run(rt):
+    if rt["npx"] and rt["node"]:  # under an older Node, npm can refuse the package outright
         npx = [rt["npx"], "-y", "-p", PACKAGE, BIN, *tail]
         found.append(Launch("npx", npx, env, cwd))
-        # With no network npx cannot look up "latest"; offline mode runs the cached copy.
+        # With no network npx cannot look up "latest"; offline mode runs the copy npm cached.
         found.append(Launch("npx, offline", npx, {**env, "npm_config_offline": "true"}, cwd))
     if rt["bun"]:
-        found.append(Launch("bun x, offline", [rt["bun"], "x", "--no-install", "--package", PACKAGE, BIN, *tail], env, cwd))
+        # Last: bun has no offline way to run a cached copy, so npx goes first where it can run.
+        found.append(Launch("bun x", [rt["bun"], "x", "--package", PACKAGE, BIN, *tail], env, cwd))
     return found

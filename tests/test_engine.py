@@ -164,11 +164,11 @@ def test_delete_memory_goes_to_remember_as_a_removal(make_engine, memory_dir):
     assert sent["remove"] == {"id": saved["id"], "now": True} and "text" not in sent
 
 
-def test_self_page_is_sent_without_a_session_unless_the_model_names_one(make_engine, memory_dir):
+def test_self_page_carries_the_session_too(make_engine, memory_dir):
     eng = make_engine()
     eng.bind("hermes-1")
     eng.handle_tool_call("self_page", {})
-    assert "session" not in tool_calls(memory_dir, "self_page")[-1]["arguments"]
+    assert tool_calls(memory_dir, "self_page")[-1]["arguments"]["session"] == eng._session("hermes-1").cp_session
 
 
 def test_a_refusal_from_the_server_comes_back_as_an_error_not_an_exception(make_engine):
@@ -186,8 +186,7 @@ def test_the_tool_list_is_the_servers_own_plus_delete_memory():
         "remember", "recall", "delete_memory", "session_end", "self_page"]
     for tool in engine.load_tool_schemas("all"):
         assert tool["description"] and tool["parameters"]["type"] == "object"
-        if tool["name"] != "self_page":
-            assert "session" not in tool["parameters"]["properties"]  # the provider fills it in
+        assert "session" not in tool["parameters"]["properties"]  # the provider fills it in
 
 
 # -- the hooks that must not block -----------------------------------------------------------

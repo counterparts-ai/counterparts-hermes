@@ -21,7 +21,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "counterparts-memory"
 SKIP = {"wake", "scope"}  # wake: the provider calls it; scope: on/off is the person's, from a terminal
-KEEP_SESSION = {"self_page"}
 
 
 def load(name: str):
@@ -69,8 +68,7 @@ def main() -> int:
         if tool["name"] in SKIP:
             continue
         params = json.loads(json.dumps(tool.get("inputSchema") or {"type": "object", "properties": {}}))
-        if tool["name"] not in KEEP_SESSION:
-            params.get("properties", {}).pop("session", None)  # the provider fills it in
+        params.get("properties", {}).pop("session", None)  # the provider fills it in
         if not params.get("required"):
             params.pop("required", None)
         out.append({"name": tool["name"], "description": tool.get("description", ""), "parameters": params})
