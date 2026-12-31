@@ -185,15 +185,45 @@ def test_a_refusal_from_the_server_comes_back_as_an_error_not_an_exception(make_
     assert "unknown Counterparts tool" in json.loads(eng.handle_tool_call("wake", {}))["error"]
 
 
-def test_the_tool_list_is_the_servers_own_plus_delete_memory():
-    names = [t["name"] for t in engine.load_tool_schemas("all")]
-    assert {"remember", "recall", "delete_memory", "self_page", "session_end"} <= set(names)
-    assert "wake" not in names and "scope" not in names
-    assert [t["name"] for t in engine.load_tool_schemas("core")] == [
+EVERY_TOOL = ["remember", "recall", "delete_memory", "session_end", "chapter", "self_page", "status", "meet",
+              "dream", "reflect"]
+
+
+def test_before_any_server_has_started_the_tools_are_names_and_short_descriptions():
+    tools = engine.static_tool_schemas("all")
+    assert [t["name"] for t in tools] == EVERY_TOOL
+    assert [t["name"] for t in engine.static_tool_schemas("core")] == [
         "remember", "recall", "delete_memory", "session_end", "self_page"]
-    for tool in engine.load_tool_schemas("all"):
-        assert tool["description"] and tool["parameters"]["type"] == "object"
+    for tool in tools:
+        assert 0 < len(tool["description"]) < 200 and tool["parameters"]["type"] == "object"
         assert "session" not in tool["parameters"]["properties"]  # the provider fills it in
+
+
+def test_the_tool_list_comes_from_the_running_server_and_is_kept_for_the_next_session(make_engine, hermetic):
+    cache = hermetic / "hermes-home" / "counterparts-memory"
+    eng = make_engine(cache_dir=str(cache))
+    eng.bind("hermes-1")
+    tools = {t["name"]: t for t in eng.tool_schemas()}  # waits a moment for the first start
+    assert list(tools) == EVERY_TOOL  # the provider's names, whatever the server lists
+    assert tools["remember"]["description"] == "the server's own words for remember"
+    assert "from_server" in tools["remember"]["parameters"]["properties"]
+    assert "session" not in tools["remember"]["parameters"]["properties"]
+    assert "only when the person asks" in tools["delete_memory"]["description"]  # always the provider's own
+    assert "the server's own" not in tools["chapter"]["description"]  # the fake has no chapter: the short one stands
+    saved = json.loads((cache / "tools.json").read_text())
+    assert saved["version"] == "0.4.17" and {t["name"] for t in saved["tools"]} >= {"remember", "recall"}
+
+    later = make_engine("--refuse-start", cache_dir=str(cache))  # next session, server not up
+    later.bind("hermes-2", passive=True)
+    assert {t["name"]: t for t in later.tool_schemas()}["recall"]["description"] == "the server's own words for recall"
+
+
+def test_with_no_cache_and_no_server_the_tool_list_does_not_wait_long(make_engine, hermetic):
+    eng = make_engine("--start-delay", "3", cache_dir=str(hermetic / "hermes-home" / "cp"), schema_wait=0.3)
+    eng.bind("hermes-1")
+    started = time.monotonic()
+    assert [t["name"] for t in eng.tool_schemas()] == EVERY_TOOL
+    assert time.monotonic() - started < 1.5
 
 
 # -- the hooks that must not block -----------------------------------------------------------
@@ -255,7 +285,28 @@ def test_a_server_too_old_to_have_wake_is_refused_with_a_reason(make_engine):
     eng = make_engine("--no-wake")
     eng.bind("hermes-1")
     out = json.loads(eng.handle_tool_call("recall", {"question": "anything"}))
-    assert "no wake tool" in out["error"]
+    assert "offers no wake tool" in out["error"]
+
+
+def test_a_server_older_than_the_minimum_is_not_used_and_the_person_is_told_how_to_update(make_engine, memory_dir):
+    eng = make_engine("--version", "0.4.2")
+    eng.bind("hermes-1")
+    assert eng.prefetch("hello there friend", "hermes-1") == ""
+    out = json.loads(eng.handle_tool_call("remember", {"text": "Invented: not saved."}))
+    assert "Counterparts 0.4.2 is installed" in out["error"] and "needs 0.4.17 or later" in out["error"]
+    assert "npm install -g counterparts@latest" in out["error"]
+    assert tool_calls(memory_dir) == []  # nothing was asked of the old server
+
+
+def test_a_tool_call_while_the_server_is_still_starting_answers_at_once_to_try_again(make_engine, memory_dir):
+    eng = make_engine("--start-delay", "2", tool_start_wait=0.3)
+    eng.bind("hermes-1")
+    started = time.monotonic()
+    out = json.loads(eng.handle_tool_call("remember", {"text": "Invented: said too early."}))
+    assert time.monotonic() - started < 1.5
+    assert out == {"error": "Counterparts memory is still starting. Try again in a moment."}
+    assert wait_until(lambda: eng._client is not None and eng._client.alive)
+    assert json.loads(eng.handle_tool_call("remember", {"text": "Invented: said in time."}))["stored"] is True
 
 
 def test_a_call_that_hangs_times_out(make_engine):
@@ -288,3 +339,83 @@ def test_the_child_sees_the_temp_home_and_none_of_the_hosts_secrets(make_engine,
     assert start["home"] == os.environ["HOME"]
     assert "OPENAI_API_KEY" not in start["env_keys"] and "CLAUDECODE" not in start["env_keys"]
     assert str(memory_dir / "store") in start["argv"]
+
+
+# -- a session the server has let go: quiet for hours, or from another day --------------------
+
+NOON = 1_800_000_000.0 - (1_800_000_000.0 % 86400) + 20 * 3600  # a fixed moment, mid-day in most zones
+
+
+def backdate(memory_dir, session, hours):
+    path = memory_dir / "store" / "fake-sessions.json"
+    known = json.loads(path.read_text())
+    known[session] -= hours * 3600
+    path.write_text(json.dumps(known))
+
+
+def test_session_end_on_a_session_gone_quiet_wakes_again_and_goes_through(make_engine, memory_dir):
+    eng = make_engine()
+    eng.bind("hermes-1")
+    eng.prefetch("hello there friend", "hermes-1")
+    old = eng._session("hermes-1").cp_session
+    backdate(memory_dir, old, 5)  # the server lets a session go after four quiet hours
+    out = json.loads(eng.handle_tool_call("session_end", {"memories": [{"content": "Invented: a late hand-back."}]}))
+    new = eng._session("hermes-1").cp_session
+    assert out["recorded"] is True and out["session"] == new and new != old
+    sent = [c["arguments"]["session"] for c in tool_calls(memory_dir, "session_end")]
+    assert sent == [old, new]  # refused once, then retried once under the new session
+    assert len(tool_calls(memory_dir, "wake")) == 2
+    block = eng.prefetch("and now the next thing", "hermes-1")
+    assert "your memory's wake" in block and new in block  # the new wake reaches the model
+
+
+def test_a_save_on_a_session_gone_quiet_is_not_repeated_and_the_next_call_has_a_live_session(make_engine, memory_dir):
+    eng = make_engine()
+    eng.bind("hermes-1")
+    eng.prefetch("hello there friend", "hermes-1")
+    old = eng._session("hermes-1").cp_session
+    backdate(memory_dir, old, 5)
+    out = json.loads(eng.handle_tool_call("remember", {"text": "Invented: saved while the session was gone."}))
+    assert out["stored"] is True and out["sessionRefused"] == "session-not-live"
+    assert len(tool_calls(memory_dir, "remember")) == 1  # carried out once; a retry would save it twice
+    assert wait_until(lambda: eng._session("hermes-1").cp_session not in (None, old))
+    out = json.loads(eng.handle_tool_call("remember", {"text": "Invented: saved under the new session."}))
+    assert "sessionRefused" not in out
+    assert tool_calls(memory_dir, "remember")[-1]["arguments"]["session"] == eng._session("hermes-1").cp_session
+
+
+def test_after_hours_of_quiet_the_provider_wakes_before_it_calls(make_engine, memory_dir):
+    eng = make_engine()
+    eng._clock = lambda: NOON
+    eng.bind("hermes-1")
+    eng.prefetch("hello there friend", "hermes-1")
+    old = eng._session("hermes-1").cp_session
+    eng._clock = lambda: NOON + 3.6 * 3600  # the same day, past the provider's own limit
+    out = json.loads(eng.handle_tool_call("remember", {"text": "Invented: after a long quiet."}))
+    assert out["stored"] is True and "sessionRefused" not in out
+    sent = tool_calls(memory_dir, "remember")[-1]["arguments"]["session"]
+    assert sent == eng._session("hermes-1").cp_session and sent != old
+
+
+def test_a_new_day_brings_a_new_wake_to_a_session_that_never_ended(make_engine, memory_dir):
+    eng = make_engine()
+    eng._clock = lambda: NOON
+    eng.bind("hermes-1")
+    assert "your memory's wake" in eng.prefetch("good evening to you", "hermes-1")
+    assert "your memory's wake" not in eng.prefetch("one more thing tonight", "hermes-1")
+    old = eng._session("hermes-1").cp_session
+    eng._clock = lambda: NOON + 24 * 3600
+    morning = eng.prefetch("good morning to you", "hermes-1")
+    new = eng._session("hermes-1").cp_session
+    assert "your memory's wake" in morning and new != old and new in morning
+    assert len(tool_calls(memory_dir, "wake")) == 2
+
+
+def test_a_session_the_model_names_itself_is_left_alone(make_engine, memory_dir):
+    eng = make_engine()
+    eng.bind("hermes-1")
+    eng.prefetch("hello there friend", "hermes-1")
+    ours = eng._session("hermes-1").cp_session
+    out = json.loads(eng.handle_tool_call("session_end", {"session": "an-id-a-night-run-named", "memories": []}))
+    assert "session-unknown" in out["error"]  # passed back as the server said it
+    assert eng._session("hermes-1").cp_session == ours and len(tool_calls(memory_dir, "wake")) == 1

@@ -70,6 +70,10 @@ def hermetic(monkeypatch):
         if key.startswith(("COUNTERPARTS_", "CLAUDE")):
             monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("HOME", str(home))
+    # Anything of Hermes's a test starts gets a temporary Hermes home too, and never Hermes's
+    # detached download of its default plugins (hundreds of MB, and it outlives the test).
+    monkeypatch.setenv("HERMES_HOME", str(tmp / "hermes-home"))
+    monkeypatch.setenv("HERMES_DISABLE_LAZY_INSTALLS", "1")
     monkeypatch.setenv(launch.TEST_GUARD_ENV, "1")
     launch.REFUSALS.clear()
     yield tmp

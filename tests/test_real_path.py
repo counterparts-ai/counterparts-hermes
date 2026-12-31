@@ -32,7 +32,7 @@ def hermes(*args: str, env: dict[str, str]) -> subprocess.CompletedProcess:
 
 def test_validate_then_two_sessions_on_a_real_server(hermetic, memory_dir, capsys):
     hermes_home = assert_not_real(hermetic / "hermes-home")
-    hermes_home.mkdir()
+    hermes_home.mkdir(exist_ok=True)
     # HOME and the guard come from the fixture. Without the last switch Hermes starts a detached
     # install of its default plugins (its own Python, hundreds of MB) that outlives the test.
     env = dict(os.environ, HERMES_HOME=str(hermes_home), HERMES_DISABLE_LAZY_INSTALLS="1")
@@ -80,13 +80,30 @@ def test_validate_then_two_sessions_on_a_real_server(hermetic, memory_dir, capsy
     for hook in ("initialize", "prefetch", "sync_turn", "on_session_end"):
         assert hook in out["first_hooks"], out["first_hooks"]
 
+    # The tool list is the running server's own, read live and kept for the next session.
+    assert out["remember_description_chars"] > 500
+    assert out["tool_cache"] == out["first"]["server"]["version"]
+
+    # A session quiet past the server's four hours: session_end is refused once, the provider
+    # wakes again and retries, and the new wake reaches the model with the next turn.
+    late = out["late_session_end"]
+    assert late.get("deposited") == 1 and not late.get("reason") == "session-not-live", late
+    assert out["after_quiet"]["session"] not in (None, out["first"]["session"])
+    assert late["session"] == out["after_quiet"]["session"]
+    assert "your memory's wake" in out["after_quiet_recall"]
+    assert out["after_quiet"]["session"] in out["after_quiet_recall"]
+
+    # A new local day: a new wake, a new session.
+    assert out["next_day"]["session"] not in (out["first"]["session"], out["after_quiet"]["session"])
+    assert "your memory's wake" in out["next_day_recall"] and out["next_day"]["session"] in out["next_day_recall"]
+
     # The folder went through the provider's own save_config, as `hermes memory setup` does it.
     assert out["saved_settings"] == {"data_dir": str(memory_dir)}
 
     # Compression in session one: a line for the summary, the same Counterparts session under the
     # new Hermes id (no second wake), and the reminder to save in the next memory context.
     assert "not yet saved to memory" in out["pre_compress"]
-    assert out["after_compress"]["session"] == out["first"]["session"]
+    assert out["after_compress"]["session"] == out["next_day"]["session"]
     assert "your memory's wake" not in out["after_compress_recall"]
     assert "save it now with `remember`" in out["after_compress_recall"]
 

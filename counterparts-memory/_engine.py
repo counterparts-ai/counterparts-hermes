@@ -26,30 +26,65 @@ from ._mcp import McpError, StdioMcpClient
 
 logger = logging.getLogger("counterparts-memory")
 
-SCHEMA_FILE = Path(__file__).with_name("tool_schemas.json")
-CORE_TOOLS = ("remember", "recall", "delete_memory", "self_page", "session_end")
+TOOLS_CACHE = "tools.json"
+CORE_TOOLS = ("remember", "recall", "delete_memory", "session_end", "self_page")
 # The server tool each provider tool is sent to.
 SERVER_TOOL = {"delete_memory": "remember"}
+# A session the server no longer takes: quiet for hours, or let go.
+SESSION_GONE = {"session-not-live", "session-unknown"}
+# The server lets a session go after four quiet hours; wake again a little before that.
+IDLE_LIMIT_S = 3.5 * 3600
+STILL_STARTING = "Counterparts memory is still starting. Try again in a moment."
 
-DELETE_MEMORY_SCHEMA: dict[str, Any] = {
-    "name": "delete_memory",
-    "description": (
-        "Delete one memory the person asks you to delete. It is hidden at once and erased for good "
-        "after 24 hours; until then `undo: true` brings it back, and recall \"deleted\" lists what "
-        "waits to be erased. Use the id of a memory shown in this conversation, once it is clear "
-        "which one they mean. It is for what the person asked to delete, not for tidying up: unused "
-        "memories fade on their own. A correction is saved with `remember` and `updates`, not a delete."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "id": {"type": "string", "description": "The memory's id, one shown in this conversation."},
-            "undo": {"type": "boolean", "description": "true brings back a memory deleted in the last 24 hours."},
-            "now": {"type": "boolean", "description": "true on \"remove it now\": cuts what else mentions it at once, not tonight."},
-        },
-        "required": ["id"],
-    },
-}
+
+def _tool(name: str, summary: str, properties: Optional[dict[str, Any]] = None,
+          required: Optional[list[str]] = None) -> dict[str, Any]:
+    parameters: dict[str, Any] = {"type": "object", "properties": properties or {}, "additionalProperties": True}
+    if required:
+        parameters["required"] = required
+    return {"name": name, "description": summary, "parameters": parameters}
+
+
+def _text(description: str) -> dict[str, str]:
+    return {"type": "string", "description": description}
+
+
+# The provider's tools, in the order the model sees them. These short descriptions were
+# written for this repository. They are what Hermes is given until the local server has
+# been started once; from then on the server's own tools/list is used (see tool_schemas),
+# cached under the Hermes home. `delete_memory` is always this one: the local server has
+# no such tool, and the provider sends it as `remember` with `remove`.
+STATIC_TOOLS: list[dict[str, Any]] = [
+    _tool("remember", "Save one memory to Counterparts, in your own words. One idea per call.",
+          {"text": _text("What to remember."), "title": _text("A one-line name for it."),
+           "about": {"type": "string", "enum": ["me", "us", "owner", "work", "world"],
+                     "description": "Who or what it is about."},
+           "updates": _text("The id of a memory this one revises.")}),
+    _tool("recall", "Look something up in Counterparts memory: ask a question, or give a memory id or exact title to read it whole.",
+          {"question": _text("What you are trying to remember."), "handle": _text("A memory id or exact title."),
+           "mode": {"type": "string", "enum": ["facts", "meaning"], "description": "facts (default) or meaning."}}),
+    _tool("delete_memory", "Delete one memory, only when the person asks. It is hidden at once and erased after 24 hours; undo brings it back before then.",
+          {"id": _text("The id of the memory, one shown in this conversation."),
+           "undo": {"type": "boolean", "description": "true brings back a memory deleted in the last 24 hours."},
+           "now": {"type": "boolean", "description": "true also removes other mentions of it right away."}}, ["id"]),
+    _tool("session_end", "Hand back what mattered in this conversation before it ends, one memory per entry, and leave a handoff if work is unfinished.",
+          {"memories": {"type": "array", "description": "One entry per thing worth keeping.",
+                        "items": {"type": "object", "properties": {"content": _text("The memory, in your own words."),
+                                                                   "title": _text("A one-line name for it.")}}},
+           "handoff": _text("Where unfinished work stands, starting with 'next: ...'.")}),
+    _tool("chapter", "Write a short first-person account of this stretch of the conversation.",
+          {"text": _text("The account.")}, ["text"]),
+    _tool("self_page", "Read your own page (no arguments), or rewrite the whole page with body.",
+          {"body": _text("The whole page, first person. Leave out to read."), "reason": _text("What changed and why."),
+           "ifVersion": {"type": "integer", "description": "The version your last read gave."}}),
+    _tool("status", "Counts of what the memory holds. No arguments."),
+    _tool("meet", "The first meeting with the person, when the wake offers one."),
+    _tool("dream", "The night's memory work, in phases. Call it when the wake asks.",
+          {"phase": _text("Which phase; the tool's answers say what comes next.")}, ["phase"]),
+    _tool("reflect", "The reflection after a dream, in phases. Call it when a dream's answer asks.",
+          {"phase": _text("Which phase; the tool's answers say what comes next.")}, ["phase"]),
+]
+TOOL_NAMES = tuple(t["name"] for t in STATIC_TOOLS)
 
 SYSTEM_PROMPT = (
     "# Counterparts memory\n"
@@ -90,6 +125,9 @@ class Options:
     wake_wait: float = 5.0
     recall_budget: float = 1.5
     recall_max_chars: int = 3000
+    tool_start_wait: float = 5.0   # the longest a tool call waits for a server that is starting
+    schema_wait: float = 3.0       # the longest the first tool list waits for it
+    cache_dir: Optional[str] = None  # where the server's tool list is kept between sessions
 
     @classmethod
     def from_mapping(cls, raw: Optional[dict[str, Any]]) -> "Options":
@@ -104,7 +142,7 @@ class Options:
             opts.recall_on_message = _truthy(raw["recall_on_message"])
         if raw.get("tools") in ("all", "core"):
             opts.tools = raw["tools"]
-        for key in ("start_timeout", "call_timeout", "wake_wait", "recall_budget"):
+        for key in ("start_timeout", "call_timeout", "wake_wait", "recall_budget", "tool_start_wait"):
             value = raw.get(key)
             if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
                 setattr(opts, key, float(value))
@@ -116,6 +154,8 @@ class _Session:
     cp_session: Optional[str] = None
     wake_text: str = ""
     delivered: bool = False
+    woke_day: str = ""       # the local day of the wake: a new day gets a new wake
+    last_used: float = 0.0   # wall clock of the last call the server took under this session
     nudge: bool = False
     waking: bool = False
     settled: threading.Event = field(default_factory=threading.Event)  # a wake attempt finished
@@ -123,19 +163,31 @@ class _Session:
     wake_lock: threading.Lock = field(default_factory=threading.Lock)  # one wake at a time
 
 
-def load_tool_schemas(mode: str = "all") -> list[dict[str, Any]]:
-    """The provider's tools: the server's own schemas (a snapshot), plus ``delete_memory``."""
-    try:
-        snapshot = json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))["tools"]
-    except (OSError, ValueError, KeyError):
-        snapshot = []
-    tools = [dict(t) for t in snapshot if isinstance(t, dict) and t.get("name")]
-    names = [t["name"] for t in tools]
-    at = names.index("recall") + 1 if "recall" in names else len(tools)
-    tools.insert(at, json.loads(json.dumps(DELETE_MEMORY_SCHEMA)))
-    if mode == "core":
-        tools = [t for t in tools if t["name"] in CORE_TOOLS]
-    return tools
+def static_tool_schemas(mode: str = "all") -> list[dict[str, Any]]:
+    """Names and short descriptions only: what is offered before a server has ever started."""
+    tools = json.loads(json.dumps(STATIC_TOOLS))
+    return [t for t in tools if mode != "core" or t["name"] in CORE_TOOLS]
+
+
+def schemas_from_server(listed: list[dict[str, Any]], mode: str = "all") -> list[dict[str, Any]]:
+    """The provider's tool list with the server's own descriptions and arguments where it has
+    the tool. `session` is taken out: the provider fills it in."""
+    by_name = {t.get("name"): t for t in listed if isinstance(t, dict)}
+    out = []
+    for static in static_tool_schemas(mode):
+        live = by_name.get(static["name"])
+        if static["name"] in SERVER_TOOL or not isinstance(live, dict):
+            out.append(static)
+            continue
+        params = json.loads(json.dumps(live.get("inputSchema") or live.get("parameters") or {}))
+        if not isinstance(params, dict) or params.get("type") != "object":
+            params = {"type": "object", "properties": {}}
+        params.setdefault("properties", {}).pop("session", None)
+        if not params.get("required"):
+            params.pop("required", None)
+        out.append({"name": static["name"], "description": live.get("description") or static["description"],
+                    "parameters": params})
+    return out
 
 
 class Engine:
@@ -166,7 +218,8 @@ class Engine:
         self.passive = False
         self.turns = 0
         self.launch_label = ""
-        self._tool_names = {t["name"] for t in load_tool_schemas(self.options.tools)}
+        self._tool_names = {t["name"] for t in static_tool_schemas(self.options.tools)}
+        self._clock: Callable[[], float] = time.time  # wall clock: it keeps counting while the computer sleeps
 
     # -- setup -------------------------------------------------------------------------
 
@@ -221,6 +274,7 @@ class Engine:
         if self.passive or self._closed:
             return ""
         sess = self._session(sid)
+        self._expire_if_stale(sess)
         if sess.cp_session is None and self._wake_in_background(sid):
             # Wait only while a wake is under way. After a failed start nothing is under way
             # until the retry time, so those turns do not wait at all.
@@ -232,7 +286,7 @@ class Engine:
             sess.delivered = True
             parts.append("## Counterparts: your memory's wake for this session\n" + sess.wake_text.strip())
         if self.options.recall_on_message and len((query or "").strip()) >= 3:
-            recalled = self._recall_for(query, sess)
+            recalled = self._recall_for(query, sess, sid)
             if recalled:
                 parts.append(recalled)
         if sess.nudge:
@@ -240,19 +294,27 @@ class Engine:
             parts.append(NUDGE)
         return "\n\n".join(parts)
 
-    def _recall_for(self, query: str, sess: _Session) -> str:
+    def _recall_for(self, query: str, sess: _Session, sid: str) -> str:
         client = self._client
         if client is None or not client.alive:
             self.warm()  # restart off the turn path; this turn goes without recall
             return ""
+        used = sess.cp_session
         try:
             result = client.call_tool(
-                "recall", {"question": query.strip()[:500], "session": sess.cp_session},
+                "recall", {"question": query.strip()[:500], "session": used},
                 timeout=self.options.recall_budget,
             )
         except McpError as exc:
             logger.info("Counterparts recall skipped for this turn: %s", exc)
             return ""
+        if session_refusal(result):
+            # The server let this session go. Wake again off the turn path; the new wake
+            # goes out with the next turn.
+            self._drop_session(sess, used)
+            self._wake_in_background(sid)
+        else:
+            sess.last_used = self._clock()
         return format_recall(result, self.options.recall_max_chars)
 
     def note_turn(self) -> None:
@@ -318,6 +380,8 @@ class Engine:
             return self._handle_tool_call(name, dict(args or {}), session_id or self._current)
         except McpError as exc:
             logger.warning("Counterparts tool %s failed: %s", name, exc)
+            if exc.kind == "starting":
+                return json.dumps({"error": STILL_STARTING})
             return json.dumps({"error": f"Counterparts memory is not reachable right now: {exc}"})
         except Exception as exc:  # noqa: BLE001
             logger.warning("Counterparts tool %s failed: %s", name, exc)
@@ -327,15 +391,77 @@ class Engine:
         if name not in self._tool_names:
             return json.dumps({"error": f"unknown Counterparts tool: {name}"})
         sess = self._session(sid)
+        self._expire_if_stale(sess)
         if sess.cp_session is None:
-            self._wake(sess)  # a tool call may wait for the server; a turn's prefetch may not
+            self._wake(sess, bounded=True)
         if name == "delete_memory":
             removal = {k: args[k] for k in ("id", "undo", "now") if k in args}
             args = {"remove": removal}
-        if not args.get("session"):
-            args["session"] = sess.cp_session
-        result = self._call(SERVER_TOOL.get(name, name), args)
+        ours = not args.get("session")  # a session the model named itself is left alone
+        used = sess.cp_session
+        if ours:
+            args["session"] = used
+        server_tool = SERVER_TOOL.get(name, name)
+        result = self._call(server_tool, args, bounded=True)
+        refused = session_refusal(result) if ours else None
+        if refused:
+            # The server no longer takes this session (quiet too long, or let go). The model has
+            # no wake tool, so wake here; the new wake text goes out with the next turn.
+            self._drop_session(sess, used)
+            if refused == "refused":
+                self._wake(sess, bounded=True)
+                args["session"] = sess.cp_session
+                result = self._call(server_tool, args, bounded=True)  # once
+            else:
+                # The call was carried out, only without a session. Do not repeat it (a save
+                # would be saved twice); the next calls carry a live session.
+                self._wake_in_background(sid)
+        if not session_refusal(result):
+            sess.last_used = self._clock()
         return format_tool_result(result)
+
+    def tool_schemas(self) -> list[dict[str, Any]]:
+        """The server's own tool list once it has started (now, or in an earlier session: it
+        is cached under the Hermes home); until then, names and short descriptions."""
+        mode = self.options.tools
+        cache = self._read_tool_cache()
+        if cache is None and not self.passive and not self._closed:
+            # First start ever: give the server a moment so the model gets the full list.
+            self.warm()
+            deadline = time.monotonic() + self.options.schema_wait
+            while self._starting and time.monotonic() < deadline:
+                time.sleep(0.05)
+        client = self._client
+        if client is not None and client.alive and client.tools:
+            return schemas_from_server(client.tools, mode)
+        if cache is not None:
+            return schemas_from_server(cache, mode)
+        return static_tool_schemas(mode)
+
+    def _tool_cache_path(self) -> Optional[Path]:
+        return Path(self.options.cache_dir) / TOOLS_CACHE if self.options.cache_dir else None
+
+    def _read_tool_cache(self) -> Optional[list[dict[str, Any]]]:
+        path = self._tool_cache_path()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8")) if path else None
+        except (OSError, ValueError):
+            return None
+        tools = data.get("tools") if isinstance(data, dict) else None
+        return tools if isinstance(tools, list) and tools else None
+
+    def _write_tool_cache(self, client: StdioMcpClient) -> None:
+        path = self._tool_cache_path()
+        if path is None or not client.tools:
+            return
+        try:
+            wanted = [t for t in client.tools if t.get("name") in TOOL_NAMES]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"version": client.server_info.get("version"), "tools": wanted}), encoding="utf-8")
+            tmp.replace(path)
+        except OSError as exc:
+            logger.debug("Counterparts: tool list not cached: %s", exc)
 
     # -- server -----------------------------------------------------------------------------
 
@@ -346,12 +472,32 @@ class Engine:
                 sess = self._sessions[sid] = _Session()
             return sess
 
-    def _wake(self, sess: _Session) -> None:
+    def _day(self, now: float) -> str:
+        return time.strftime("%Y-%m-%d", time.localtime(now))
+
+    def _expire_if_stale(self, sess: _Session) -> None:
+        """Let go of a session the server will have let go of (hours quiet), or one from an
+        earlier day: an agent that is always on should get the morning's wake."""
+        used = sess.cp_session
+        if used is None:
+            return
+        now = self._clock()
+        if self._day(now) != sess.woke_day or now - sess.last_used > IDLE_LIMIT_S:
+            self._drop_session(sess, used)
+
+    def _drop_session(self, sess: _Session, used: Optional[str]) -> None:
+        with sess.lock:
+            if used is not None and sess.cp_session == used:
+                sess.cp_session = None
+                sess.wake_text = ""
+                sess.delivered = False  # the next wake's text is new, and goes to the model
+
+    def _wake(self, sess: _Session, *, bounded: bool = False) -> None:
         # Each wake starts a new Counterparts session, so two threads must not both wake.
         with sess.wake_lock:
             if sess.cp_session is not None:
                 return
-            result = self._call("wake", {})
+            result = self._call("wake", {}, bounded=bounded)
             text = _text_of(result)
             structured = result.get("structuredContent")
             cp = structured.get("session") if isinstance(structured, dict) else None
@@ -360,19 +506,42 @@ class Engine:
                 cp = found.group(1) if found else None
             if not cp or result.get("isError"):
                 raise McpError(f"wake returned no session id: {text[:200]}")
-            sess.wake_text = text
-            sess.cp_session = str(cp)
+            now = self._clock()
+            with sess.lock:
+                sess.wake_text = text
+                sess.woke_day = self._day(now)
+                sess.last_used = now
+                sess.cp_session = str(cp)
 
-    def _call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
-        client = self._ensure_client()
+    def _call(self, tool: str, args: dict[str, Any], *, bounded: bool = False) -> dict[str, Any]:
+        """One tool call. *bounded* is the model's own tool path: it waits a few seconds for a
+        server that is starting and then says so, instead of sitting out a first download."""
+        get = self._client_soon if bounded else self._ensure_client
+        client = get()
         try:
             return client.call_tool(tool, args, timeout=self.options.call_timeout)
         except McpError as exc:
             if exc.kind != "dead" or self._closed:
                 raise
         logger.warning("Counterparts server stopped; restarting it once")
-        client = self._ensure_client()
+        client = get()
         return client.call_tool(tool, args, timeout=self.options.call_timeout)
+
+    def _client_soon(self) -> StdioMcpClient:
+        client = self._client
+        if client is not None and client.alive:
+            return client
+        self.warm()
+        deadline = time.monotonic() + self.options.tool_start_wait
+        while self._starting and time.monotonic() < deadline:
+            time.sleep(0.05)
+        client = self._client
+        if client is not None and client.alive:
+            return client
+        if self._starting:
+            raise McpError(STILL_STARTING, kind="starting")
+        raise McpError(f"the Counterparts server did not start ({self._last_start_error or 'no reason given'})",
+                       kind="start")
 
     def _ensure_client(self) -> StdioMcpClient:
         with self._client_lock:
@@ -394,6 +563,8 @@ class Engine:
                 candidates = _launch.launches(
                     data_dir=self.options.data_dir, command=self.options.command, scope=self._scope,
                 )
+            except _launch.LaunchBlocked as exc:
+                candidates, errors = [], [str(exc)]
             except OSError as exc:
                 candidates, errors = [], [f"could not prepare the memory folder: {exc}"]
             if not candidates and not errors:
@@ -416,12 +587,18 @@ class Engine:
                 if self._closed:
                     candidate.close()
                     raise McpError("the provider is shut down", kind="start")
-                if "wake" not in candidate.tool_names():
-                    version = candidate.server_info.get("version", "?")
+                version = candidate.server_info.get("version", "?")
+                if _launch.too_old(version):
+                    # Not started, and nothing else is tried on this memory behind its back.
                     candidate.close()
-                    errors.append(f"{launch.label}: Counterparts {version} has no wake tool here (0.4 or later is needed)")
+                    errors = [_launch.update_message(version)]
+                    break
+                if "wake" not in candidate.tool_names():
+                    candidate.close()
+                    errors.append(f"{launch.label}: Counterparts {version} offers no wake tool to this app")
                     continue
                 self._client = candidate
+                self._write_tool_cache(candidate)
                 self._start_failures = 0
                 self.launch_label = launch.label
                 return candidate
@@ -432,6 +609,24 @@ class Engine:
 
 
 # -- formatting ---------------------------------------------------------------------------------
+
+
+def session_refusal(result: dict[str, Any]) -> Optional[str]:
+    """How the server answered about the session a call named: "refused" (the call was not
+    carried out), "ignored" (it was, with no session), or None (the session is fine)."""
+    structured = result.get("structuredContent")
+    if not isinstance(structured, dict):
+        try:
+            structured = json.loads(_text_of(result))
+        except ValueError:
+            return None
+    if not isinstance(structured, dict):
+        return None
+    if result.get("isError") and structured.get("reason") in SESSION_GONE:
+        return "refused"
+    if structured.get("sessionRefused") in SESSION_GONE:
+        return "ignored"
+    return None
 
 
 def _truthy(value: Any) -> bool:

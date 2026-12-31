@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import REAL_HOME, launch
+from conftest import PLUGIN, REAL_HOME, launch
 
 
 def fake_bin(folder: Path, name: str, body: str = "exit 0") -> None:
@@ -115,24 +115,34 @@ def test_an_old_node_alone_is_not_enough(memory_dir, hermetic):
     assert launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir)) == []
 
 
-def test_a_new_node_uses_npx_with_the_latest_tag_then_offline(memory_dir, hermetic):
+def installed_copy(folder: Path, bin_dir: Path, version: str) -> None:
+    """A ``counterparts-mcp`` on PATH the way npm leaves one: a link into the package."""
+    package = folder / f"lib-{version}" / "node_modules" / "counterparts"
+    (package / "bin").mkdir(parents=True)
+    (package / "package.json").write_text(json.dumps({"name": "counterparts", "version": version}))
+    target = package / "bin" / "serve.mjs"
+    target.write_text("#!/bin/sh\nexit 0\n")
+    target.chmod(target.stat().st_mode | stat.S_IEXEC)
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    (bin_dir / "counterparts-mcp").symlink_to(target)
+
+
+def test_one_version_is_pinned_and_nothing_asks_for_latest():
+    assert launch.PACKAGE == f"counterparts@{launch.PINNED_VERSION}" == "counterparts@0.4.17"
+    assert launch.parse_version(launch.MIN_VERSION) <= launch.parse_version(launch.PINNED_VERSION)
+    for source in PLUGIN.glob("*.py"):
+        code = "\n".join(line.split("#")[0] for line in source.read_text().splitlines())
+        assert "@latest" not in code.replace("counterparts@latest`", ""), source  # only inside the update advice
+
+
+def test_a_new_node_uses_npx_with_the_pinned_version_then_offline(memory_dir, hermetic):
     bin_dir = hermetic / "bin-node"
     fake_bin(bin_dir, "node", "echo v22.15.0")
     fake_bin(bin_dir, "npx")
     found = launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
     assert [f.label for f in found] == ["npx", "npx, offline"]
-    assert found[0].argv[:5] == [str(bin_dir / "npx"), "-y", "-p", "counterparts@latest", "counterparts-mcp"]
+    assert found[0].argv[:5] == [str(bin_dir / "npx"), "-y", "-p", "counterparts@0.4.17", "counterparts-mcp"]
     assert "npm_config_offline" not in found[0].env and found[1].env["npm_config_offline"] == "true"
-
-
-def test_an_installed_server_comes_first_then_bun(memory_dir, hermetic):
-    bin_dir = hermetic / "bin-bun"
-    fake_bin(bin_dir, "bun")
-    fake_bin(bin_dir, "counterparts-mcp")
-    found = launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
-    assert [f.label for f in found] == ["counterparts-mcp on PATH", "bun x", "bun x, cached"]
-    assert found[1].argv[:5] == [str(bin_dir / "bun"), "x", "--package", "counterparts@latest", "counterparts-mcp"]
-    assert found[2].argv[:5] == [str(bin_dir / "bun"), "x", "--package", "counterparts", "counterparts-mcp"]
 
 
 def test_bun_beside_an_old_node_skips_npx(memory_dir, hermetic):
@@ -141,13 +151,81 @@ def test_bun_beside_an_old_node_skips_npx(memory_dir, hermetic):
     fake_bin(bin_dir, "node", "echo v20.19.1")
     fake_bin(bin_dir, "npx")
     found = launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
-    assert [f.label for f in found] == ["bun x", "bun x, cached"]  # under an old Node, npm can refuse the package
+    assert [f.label for f in found] == ["bun x"]  # under an old Node, npm can refuse the package
+    assert found[0].argv[:5] == [str(bin_dir / "bun"), "x", "--package", "counterparts@0.4.17", "counterparts-mcp"]
 
 
-def test_bun_beside_a_new_node_gets_npx_first_for_its_offline_copy(memory_dir, hermetic):
+def test_bun_beside_a_new_node_gets_npx_first(memory_dir, hermetic):
     bin_dir = hermetic / "bin-both"
     fake_bin(bin_dir, "bun")
     fake_bin(bin_dir, "node", "echo v24.1.0")
     fake_bin(bin_dir, "npx")
     found = launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
-    assert [f.label for f in found] == ["npx", "npx, offline", "bun x", "bun x, cached"]
+    assert [f.label for f in found] == ["npx", "npx, offline", "bun x"]
+
+
+# -- a copy already installed ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("version", ["0.4.17", "0.4.18", "0.5.0", "1.0.0"])
+def test_an_installed_copy_at_or_above_the_minimum_is_the_only_candidate(memory_dir, hermetic, version):
+    bin_dir = hermetic / "bin-installed"
+    fake_bin(bin_dir, "bun")
+    installed_copy(hermetic, bin_dir, version)  # newer than the pin: still the person's own install
+    rt = launch.runtime(str(bin_dir))
+    assert rt["installed_version"] == version and launch.can_run(rt)
+    found = launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
+    assert [f.label for f in found] == ["counterparts-mcp on PATH"]
+    assert found[0].argv[0] == str(bin_dir / "counterparts-mcp")
+    assert version in launch.describe(rt)
+
+
+def test_an_installed_copy_below_the_minimum_is_not_started_and_says_how_to_update(memory_dir, hermetic):
+    bin_dir = hermetic / "bin-old-copy"
+    fake_bin(bin_dir, "bun")
+    installed_copy(hermetic, bin_dir, "0.3.10")
+    with pytest.raises(launch.LaunchBlocked) as blocked:
+        launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
+    for text in (str(blocked.value), launch.unavailable_reason(launch.runtime(str(bin_dir)))):
+        assert "Counterparts 0.3.10 is installed" in text and "needs 0.4.17 or later" in text
+        assert "npm install -g counterparts@latest" in text
+    assert not launch.can_run(launch.runtime(str(bin_dir)))
+
+
+def test_the_reason_it_is_not_available_names_what_is_missing(hermetic):
+    empty = hermetic / "bin-none"
+    empty.mkdir()
+    assert "neither was found" in launch.unavailable_reason(launch.runtime(str(empty)))
+    old = hermetic / "bin-node-20"
+    fake_bin(old, "node", "echo v20.19.1")
+    reason = launch.unavailable_reason(launch.runtime(str(old)))
+    assert "Node 20.19 is on your PATH" in reason and "22.15" in reason
+    good = hermetic / "bin-good"
+    fake_bin(good, "bun")
+    assert launch.unavailable_reason(launch.runtime(str(good))) is None
+
+
+# -- the guard sees through links and letter case ------------------------------------------------
+
+
+def test_guard_refuses_a_folder_that_is_a_link_into_a_real_memory(expect_refusal, hermetic):
+    link = hermetic / "looks-harmless"
+    link.symlink_to(REAL_HOME / ".counterparts")  # the link is made; nothing is opened through it
+    with pytest.raises(launch.LaunchRefused):
+        launch.launches(data_dir=str(link))
+
+
+def test_guard_refuses_a_folder_whose_store_is_a_link_into_a_real_memory(expect_refusal, hermetic, fake_command):
+    folder = hermetic / "memory-with-linked-store"
+    folder.mkdir()
+    (folder / "store").symlink_to(REAL_HOME / ".counterparts" / "store")
+    with pytest.raises(launch.LaunchRefused):
+        launch.launches(data_dir=str(folder), command=fake_command)
+    assert not (folder / "claude-code.json").exists()  # refused before anything was written
+
+
+def test_guard_ignores_letter_case(expect_refusal):
+    for spelled in (".Counterparts", ".COUNTERPARTS/Store", ".Bansai"):
+        assert launch.is_protected(str(REAL_HOME / spelled)), spelled
+    with pytest.raises(launch.LaunchRefused):
+        launch.launches(data_dir=str(REAL_HOME / ".Counterparts"))

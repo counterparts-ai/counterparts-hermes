@@ -10,7 +10,13 @@ Every request is appended to ``<--dir>/calls.jsonl``. Behaviour switches come as
   --die-after N      exit without answering the Nth tools/call (once per folder)
   --slow TOOL=SECS   sleep before answering that tool
   --start-delay SECS sleep before answering initialize
-  --no-wake          offer no wake tool (an old server)
+  --no-wake          offer no wake tool
+  --version V        the version it reports (default 0.4.17)
+
+Like the real server it lets a session go after four quiet hours: `session_end` on one is
+refused (`session-not-live`), other tools run without a session and say so
+(`sessionRefused`). Sessions and their last use are in ``<--dir>/fake-sessions.json``, so
+a test can backdate one.
   --refuse-start     exit at once with a line on stderr
 """
 import argparse
@@ -30,6 +36,7 @@ parser.add_argument("--die-after", type=int, default=0)
 parser.add_argument("--slow", action="append", default=[])
 parser.add_argument("--start-delay", type=float, default=0.0)
 parser.add_argument("--no-wake", action="store_true")
+parser.add_argument("--version", default="0.4.17")
 parser.add_argument("--refuse-start", action="store_true")
 args = parser.parse_args()
 
@@ -47,6 +54,8 @@ store.mkdir(parents=True, exist_ok=True)
 memories_file = store / "fake-memories.json"
 calls_file = store / "calls.jsonl"
 died_file = store / "died-once"
+sessions_file = store / "fake-sessions.json"
+TTL = 4 * 3600
 slow = dict((s.split("=")[0], float(s.split("=")[1])) for s in args.slow)
 tool_calls = 0
 
@@ -58,6 +67,28 @@ def memories():
         return json.loads(memories_file.read_text())
     except (OSError, ValueError):
         return []
+
+
+def sessions():
+    try:
+        return json.loads(sessions_file.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def session_state(a):
+    """None when the call names a live session (and touches it); else the refusal reason."""
+    named = a.get("session")
+    if not named:
+        return None
+    known = sessions()
+    if named not in known:
+        return "session-unknown"
+    if time.time() - known[named] > TTL:
+        return "session-not-live"
+    known[named] = time.time()
+    sessions_file.write_text(json.dumps(known))
+    return None
 
 
 def log(entry):
@@ -76,8 +107,20 @@ def text_result(payload, structured=None, is_error=False):
 
 
 def call(name, a):
+    gone = session_state(a)
+    if gone and name == "session_end":
+        return text_result({"stored": False, "tool": name, "reason": gone, "detail": "Call `wake`."}, is_error=True)
+    result = answer(name, a)
+    if gone and result is not None and isinstance(result.get("structuredContent"), dict):
+        result["structuredContent"]["sessionRefused"] = gone
+        result["content"][0]["text"] = json.dumps(result["structuredContent"])
+    return result
+
+
+def answer(name, a):
     if name == "wake":
         session = str(uuid.uuid4())
+        sessions_file.write_text(json.dumps({**sessions(), session: time.time()}))
         text = (f"Counterparts session for this chat: {session}. Pass session: {session} on session_end.\n\n"
                 f"Fake wake: {len(memories())} memories.")
         return text_result(text, {"session": session, "host": "local-app", "wake": text})
@@ -126,9 +169,11 @@ for line in sys.stdin:
         log({"method": method, "clientInfo": info, "env_keys": sorted(os.environ), "home": os.environ.get("HOME"),
              "argv": sys.argv[1:], "pid": os.getpid()})
         result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
-                  "serverInfo": {"name": "counterparts", "version": "0.0.0-fake"}}
+                  "serverInfo": {"name": "counterparts", "version": args.version}}
     elif method == "tools/list":
-        result = {"tools": [{"name": t, "description": t, "inputSchema": {"type": "object", "properties": {}}} for t in TOOLS]}
+        result = {"tools": [{"name": t, "description": f"the server's own words for {t}",
+                             "inputSchema": {"type": "object", "properties": {
+                                 "session": {"type": "string"}, "from_server": {"type": "string"}}}} for t in TOOLS]}
     elif method == "tools/call":
         params = msg.get("params") or {}
         name, a = params.get("name"), params.get("arguments") or {}

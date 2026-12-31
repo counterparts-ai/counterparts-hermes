@@ -31,6 +31,10 @@ from tests.plugins.memory.provider_harness import ProviderHarness  # noqa: E402
 out = {}
 
 
+def manager_of(harness):
+    return harness.agent._memory_manager
+
+
 def engine_facts(provider):
     engine = getattr(provider, "_engine", None)
     client = getattr(engine, "_client", None)
@@ -49,8 +53,8 @@ out["saved_settings"] = json.loads(settings_file.read_text())
 # By default the provider picks its own launcher, as it would for a user. To pin one:
 # REAL_PATH_LAUNCHER=npx (or bunx) scripts/test.sh --real
 PINNED = {
-    "npx": ["npx", "-y", "-p", "counterparts@latest", "counterparts-mcp"],
-    "bunx": ["bun", "x", "--package", "counterparts@latest", "counterparts-mcp"],
+    "npx": ["npx", "-y", "-p", "counterparts@0.4.17", "counterparts-mcp"],
+    "bunx": ["bun", "x", "--package", "counterparts@0.4.17", "counterparts-mcp"],
 }
 if os.environ.get("REAL_PATH_LAUNCHER"):
     settings_file.write_text(json.dumps({**out["saved_settings"], "command": PINNED[os.environ["REAL_PATH_LAUNCHER"]]}))
@@ -65,9 +69,29 @@ with ProviderHarness(first, session_id="hermes-session-one") as h:
     # manager's own tool door, the one a model's tool call would reach.
     out["remember"] = json.loads(h.agent._memory_manager.handle_tool_call(
         "remember", {"text": FACT, "title": "The keeper's parrot", "about": "owner"}))
-    out["tool_names"] = sorted(t["name"] for t in first.get_tool_schemas())
+    tools = {t["name"]: t for t in first.get_tool_schemas()}
+    out["tool_names"] = sorted(tools)
+    out["remember_description_chars"] = len(tools["remember"]["description"])  # the server's own, read live
+    out["tool_cache"] = json.loads((hermes_home / "counterparts-memory" / "tools.json").read_text())["version"]
     out["first"] = engine_facts(first)
-    out["turn_start_kwargs"] = sorted(next(kw for hook, kw in h.events if hook == "on_turn_start"))
+
+    # Four quiet hours and the server lets a session go. Backdate this one's record by five.
+    record = memory / "store" / "sessions" / f"{out['first']['session']}.json"
+    data = json.loads(record.read_text())
+    data["lastBoundaryAt"] -= 5 * 3600 * 1000
+    record.write_text(json.dumps(data))
+    out["late_session_end"] = json.loads(manager_of(h).handle_tool_call("session_end", {
+        "memories": [{"content": "Invented for a test: the keeper repainted the lamp room green."}],
+        "handoff": "next: ask whether the parrot has learned the foghorn."}))
+    out["after_quiet"] = engine_facts(first)
+    h.turn("I am back after a long while. Where were we?")
+    out["after_quiet_recall"] = h.latest_recall
+
+    # An agent that is always on: the last wake was on an earlier day.
+    first._engine._session(first._engine._current).woke_day = "2026-01-01"
+    h.turn("Good morning. Anything for today?")
+    out["next_day"] = engine_facts(first)
+    out["next_day_recall"] = h.latest_recall
     # Compression, as the manager announces it: a line for the summary, then the session's new id.
     manager = h.agent._memory_manager
     out["pre_compress"] = manager.on_pre_compress(list(h.history))

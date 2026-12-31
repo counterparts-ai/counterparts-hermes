@@ -19,7 +19,7 @@ from hermes_sdk import Plugin
 from hermes_sdk.memory import MemoryProvider, spawn_context_thread
 
 from . import _launch
-from ._engine import SYSTEM_PROMPT, Engine, Options, load_tool_schemas
+from ._engine import SYSTEM_PROMPT, Engine, Options, static_tool_schemas
 
 logger = logging.getLogger("counterparts-memory")
 
@@ -58,10 +58,23 @@ class CounterpartsMemoryProvider(MemoryProvider):
         return _launch.can_run(self._runtime)
 
     def unavailable_reason(self) -> str:
-        return (
-            "Counterparts needs Bun 1.3+ or Node 22.15+ on your PATH. "
-            "Install one (https://bun.sh or https://nodejs.org), then start Hermes again."
-        )
+        """Which of the reasons it is: no Bun or Node, a Node that is too old, or an installed
+        Counterparts that is too old (with the command that updates it)."""
+        if self._runtime is None:
+            self._runtime = _launch.runtime()
+        return _launch.unavailable_reason(self._runtime) or ""
+
+    def get_status_config(self, provider_config: Any = None) -> dict[str, Any]:
+        """Lines for `hermes memory status`: which server a session would start, and, when the
+        provider is not available, why. Local checks only."""
+        runtime = _launch.runtime()
+        lines: dict[str, Any] = dict(provider_config) if isinstance(provider_config, dict) else {}
+        reason = _launch.unavailable_reason(runtime)
+        if reason:
+            lines["not available because"] = reason
+        else:
+            lines["server"] = _launch.describe(runtime)
+        return lines
 
     def get_config_schema(self) -> list[dict[str, Any]]:
         return [
@@ -90,7 +103,10 @@ class CounterpartsMemoryProvider(MemoryProvider):
         os.replace(tmp, path)
 
     def initialize(self, session_id: str, **kwargs: Any) -> None:
-        options = Options.from_mapping(_read_config(kwargs.get("hermes_home")))
+        hermes_home = kwargs.get("hermes_home")
+        options = Options.from_mapping(_read_config(hermes_home))
+        if hermes_home:
+            options.cache_dir = str(Path(hermes_home) / NAME)  # the server's tool list, between sessions
         if self._engine is not None:
             self._engine.shutdown()
         self._engine = Engine(
@@ -119,8 +135,9 @@ class CounterpartsMemoryProvider(MemoryProvider):
         return self._engine.prefetch(query, session_id) if self._engine else ""
 
     def get_tool_schemas(self) -> list[dict[str, Any]]:
-        mode = self._engine.options.tools if self._engine else "all"
-        return load_tool_schemas(mode)
+        """The local server's own tool list once it has started (in this session or an earlier
+        one). Before that, and when Hermes only inspects the plugin: names and short descriptions."""
+        return self._engine.tool_schemas() if self._engine else static_tool_schemas()
 
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs: Any) -> str:
         if self._engine is None:

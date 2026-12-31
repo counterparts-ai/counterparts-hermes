@@ -21,7 +21,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 PACKAGE_NAME = "counterparts"
-PACKAGE = f"{PACKAGE_NAME}@latest"
+# The one Counterparts release this provider downloads when none is installed. It is the
+# release the tests ran against. BUMP IT PER RELEASE, after `scripts/test.sh --real` passes
+# on the new one; nothing here ever asks npm for "latest".
+PINNED_VERSION = "0.4.17"
+# The oldest release this provider will talk to. An installed copy older than this is not
+# started (and nothing newer is run on its memory behind its back): the person updates it.
+MIN_VERSION = "0.4.17"
+PACKAGE = f"{PACKAGE_NAME}@{PINNED_VERSION}"
 BIN = "counterparts-mcp"
 MIN_NODE = (22, 15)
 CONFIG_NAME = "claude-code.json"
@@ -48,6 +55,10 @@ _ENV_DROP = {"COUNTERPARTS_SESSION", "COUNTERPARTS_SCOPE"}
 
 class LaunchRefused(Exception):
     """The launch would open a memory the test guard protects."""
+
+
+class LaunchBlocked(Exception):
+    """Nothing may be started, and the message says what the person can do about it."""
 
 
 # Every refusal, kept so a test run can fail on one even where the caller logs and goes on.
@@ -77,16 +88,62 @@ def real_home() -> Path:
         return Path(os.environ.get("USERPROFILE") or os.path.expanduser("~")).resolve()
 
 
+def _folded(path: Any) -> tuple[str, ...]:
+    """A path's parts with symlinks resolved and case folded (macOS and Windows ignore case)."""
+    return tuple(part.casefold() for part in Path(os.path.realpath(os.path.expanduser(str(path)))).parts)
+
+
 def is_protected(path: Optional[str]) -> bool:
-    """True when *path* is, or is inside, a real memory folder of this account."""
+    """True when *path* is, or is inside, a real memory folder of this account. Symlinks are
+    followed and case is ignored, so a link into ``~/.counterparts`` or ``~/.Counterparts`` counts."""
     if not path:
         return False
-    resolved = Path(os.path.expanduser(str(path))).resolve()
+    parts = _folded(path)
     for name in _PROTECTED:
-        root = real_home() / name
-        if resolved == root or root in resolved.parents:
+        root = _folded(real_home() / name)
+        if parts[:len(root)] == root:
             return True
     return False
+
+
+def parse_version(text: Any) -> Optional[tuple[int, int, int]]:
+    """``0.4.17`` (or ``v0.4.17-beta``) as numbers; None when it is not a version."""
+    try:
+        parts = str(text).strip().lstrip("v").split("-")[0].split("+")[0].split(".")
+        return int(parts[0]), int(parts[1]), int(parts[2])
+    except (ValueError, IndexError):
+        return None
+
+
+def too_old(version: Any) -> bool:
+    found = parse_version(version)
+    return found is not None and found < parse_version(MIN_VERSION)
+
+
+def update_message(version: Any) -> str:
+    return (
+        f"Counterparts {version} is installed on this computer, and this provider needs {MIN_VERSION} "
+        "or later. Update it with `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`), "
+        "then start a new Hermes session."
+    )
+
+
+def installed_version(bin_path: Optional[str]) -> Optional[str]:
+    """The version of the ``counterparts-mcp`` found on PATH, read from its package.json.
+    A file read, no process and no network. None when it cannot be told."""
+    if not bin_path:
+        return None
+    try:
+        here = Path(os.path.realpath(bin_path))
+        for parent in list(here.parents)[:8]:
+            manifest = parent / "package.json"
+            if manifest.is_file():
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                if data.get("name") == PACKAGE_NAME and isinstance(data.get("version"), str):
+                    return data["version"]
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def node_version(node: str) -> Optional[tuple[int, int]]:
@@ -109,12 +166,35 @@ def runtime(path: Optional[str] = None) -> dict[str, Any]:
         "node": node if version is not None and version >= MIN_NODE else None,
         "node_version": version,
         "npx": shutil.which("npx", path=path),
-        "installed": shutil.which(BIN, path=path),
+        "installed": (installed := shutil.which(BIN, path=path)),
+        "installed_version": installed_version(installed),
     }
 
 
 def can_run(rt: dict[str, Any]) -> bool:
-    return bool(rt["bun"] or rt["node"])
+    return unavailable_reason(rt) is None
+
+
+def unavailable_reason(rt: dict[str, Any]) -> Optional[str]:
+    """Why Counterparts cannot run here, in words for the person; None when it can."""
+    if not (rt["bun"] or rt["node"]):
+        if rt["node_version"]:
+            major, minor = rt["node_version"]
+            return (f"Node {major}.{minor} is on your PATH, and Counterparts needs Node 22.15 or later, "
+                    "or Bun 1.3 or later. Update Node or install Bun (https://bun.sh), then start Hermes again.")
+        return ("Counterparts needs Bun 1.3+ or Node 22.15+ on your PATH, and neither was found. "
+                "Install one (https://bun.sh or https://nodejs.org), then start Hermes again.")
+    if rt["installed"] and too_old(rt["installed_version"]):
+        return update_message(rt["installed_version"])
+    return None
+
+
+def describe(rt: dict[str, Any]) -> str:
+    """Which server a session would start, in a line."""
+    if rt["installed"]:
+        return f"counterparts-mcp {rt['installed_version'] or '(version not read)'} on your PATH ({rt['installed']})"
+    how = "npx" if rt["npx"] and rt["node"] else "bun x"
+    return f"none installed; {how} downloads {PACKAGE} at the first start"
 
 
 def child_env(base: Optional[dict[str, str]] = None, extra: Optional[dict[str, str]] = None) -> dict[str, str]:
@@ -155,8 +235,9 @@ def launches(
     if base.get(TEST_GUARD_ENV):
         if folder is None:
             raise _refuse("test guard: no data_dir was given, so this would open the real ~/.counterparts")
-        if is_protected(str(folder)):
-            raise _refuse(f"test guard: {folder} is inside a real memory folder")
+        for place in (folder, folder / STORE_NAME, folder / CONFIG_NAME):
+            if is_protected(str(place)):  # each is resolved: a link into a real memory counts
+                raise _refuse(f"test guard: {place} is inside a real memory folder")
         if is_protected(base.get("HOME")) or Path(base.get("HOME") or "/").resolve() == real_home():
             raise _refuse("test guard: HOME is the real home; point it at a temporary folder")
 
@@ -179,16 +260,21 @@ def launches(
         return [Launch("configured command", [*command, *tail], env, cwd)]
 
     rt = runtime(env.get("PATH"))
+    if not (rt["bun"] or rt["node"]):
+        return []
+    if rt["installed"]:
+        # The person's own install, the one Claude Code uses on this memory: it is the only
+        # candidate, whether it is the pinned release or a newer one. Too old, and nothing starts.
+        if too_old(rt["installed_version"]):
+            raise LaunchBlocked(update_message(rt["installed_version"]))
+        return [Launch("counterparts-mcp on PATH", [rt["installed"], *tail], env, cwd)]
     found: list[Launch] = []
-    if rt["installed"] and can_run(rt):
-        found.append(Launch("counterparts-mcp on PATH", [rt["installed"], *tail], env, cwd))
     if rt["npx"] and rt["node"]:  # under an older Node, npm can refuse the package outright
         npx = [rt["npx"], "-y", "-p", PACKAGE, BIN, *tail]
         found.append(Launch("npx", npx, env, cwd))
-        # With no network npx cannot look up "latest"; offline mode runs the copy npm cached.
+        # With no network npx still asks the registry; offline mode runs the copy npm cached.
         found.append(Launch("npx, offline", npx, {**env, "npm_config_offline": "true"}, cwd))
     if rt["bun"]:
+        # bun runs an exact version from its cache without a network.
         found.append(Launch("bun x", [rt["bun"], "x", "--package", PACKAGE, BIN, *tail], env, cwd))
-        # With no network bun cannot look up "latest" either; the bare name runs its cached copy.
-        found.append(Launch("bun x, cached", [rt["bun"], "x", "--package", PACKAGE_NAME, BIN, *tail], env, cwd))
     return found
