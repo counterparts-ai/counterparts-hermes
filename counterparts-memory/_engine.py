@@ -159,6 +159,7 @@ class Engine:
         self._client_lock = threading.Lock()
         self._start_failures = 0
         self._retry_after = 0.0
+        self._last_start_error = ""
         self._starting = False
         self._closed = False
         self._sessions: dict[str, _Session] = {}
@@ -385,7 +386,9 @@ class Engine:
                 self._client = None
             wait = self._retry_after - time.monotonic()
             if wait > 0:
-                raise McpError(f"the Counterparts server did not start; trying again in {wait:.0f}s", kind="start")
+                raise McpError(
+                    f"the Counterparts server did not start ({self._last_start_error}); "
+                    f"trying again in {wait:.0f}s", kind="start")
             errors: list[str] = []
             try:
                 candidates = _launch.launches(
@@ -424,7 +427,8 @@ class Engine:
                 return candidate
             self._start_failures += 1
             self._retry_after = time.monotonic() + min(300.0, 30.0 * self._start_failures)
-            raise McpError("; ".join(errors)[-1200:], kind="start")
+            self._last_start_error = "; ".join(errors)[-1200:]
+            raise McpError(self._last_start_error, kind="start")
 
 
 # -- formatting ---------------------------------------------------------------------------------
