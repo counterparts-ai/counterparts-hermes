@@ -33,7 +33,9 @@ def hermes(*args: str, env: dict[str, str]) -> subprocess.CompletedProcess:
 def test_validate_then_two_sessions_on_a_real_server(hermetic, memory_dir, capsys):
     hermes_home = assert_not_real(hermetic / "hermes-home")
     hermes_home.mkdir()
-    env = dict(os.environ, HERMES_HOME=str(hermes_home))  # HOME and the guard come from the fixture
+    # HOME and the guard come from the fixture. Without the last switch Hermes starts a detached
+    # install of its default plugins (its own Python, hundreds of MB) that outlives the test.
+    env = dict(os.environ, HERMES_HOME=str(hermes_home), HERMES_DISABLE_LAZY_INSTALLS="1")
 
     # 1. Hermes's own admission check, on the provider and on the portable package beside it.
     validate = hermes("plugins", "validate", str(PLUGIN), "--require-sdk", env=env)
@@ -78,6 +80,16 @@ def test_validate_then_two_sessions_on_a_real_server(hermetic, memory_dir, capsy
     for hook in ("initialize", "prefetch", "sync_turn", "on_session_end"):
         assert hook in out["first_hooks"], out["first_hooks"]
 
+    # The folder went through the provider's own save_config, as `hermes memory setup` does it.
+    assert out["saved_settings"] == {"data_dir": str(memory_dir)}
+
+    # Compression in session one: a line for the summary, the same Counterparts session under the
+    # new Hermes id (no second wake), and the reminder to save in the next memory context.
+    assert "not yet saved to memory" in out["pre_compress"]
+    assert out["after_compress"]["session"] == out["first"]["session"]
+    assert "your memory's wake" not in out["after_compress_recall"]
+    assert "save it now with `remember`" in out["after_compress_recall"]
+
     # Session two: a new Counterparts session, and its memory context shows the fact.
     assert out["first"]["session"] and out["second"]["session"]
     assert out["first"]["session"] != out["second"]["session"]
@@ -89,5 +101,5 @@ def test_validate_then_two_sessions_on_a_real_server(hermetic, memory_dir, capsy
     # The memory is where it was told to be, and no server outlives its provider.
     assert (memory_dir / "store" / "counterparts.sqlite").exists()
     ps = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout
-    left = [line for line in ps.splitlines() if str(memory_dir) in line and "counterparts-mcp" in line]
-    assert not left, left
+    left = [line for line in ps.splitlines() if str(hermetic) in line]
+    assert not left, left  # no server, and nothing of Hermes's either, still running on this test's folders

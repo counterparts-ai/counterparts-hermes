@@ -130,8 +130,9 @@ def test_an_installed_server_comes_first_then_bun(memory_dir, hermetic):
     fake_bin(bin_dir, "bun")
     fake_bin(bin_dir, "counterparts-mcp")
     found = launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
-    assert [f.label for f in found] == ["counterparts-mcp on PATH", "bun x"]
+    assert [f.label for f in found] == ["counterparts-mcp on PATH", "bun x", "bun x, cached"]
     assert found[1].argv[:5] == [str(bin_dir / "bun"), "x", "--package", "counterparts@latest", "counterparts-mcp"]
+    assert found[2].argv[:5] == [str(bin_dir / "bun"), "x", "--package", "counterparts", "counterparts-mcp"]
 
 
 def test_bun_beside_an_old_node_skips_npx(memory_dir, hermetic):
@@ -140,7 +141,7 @@ def test_bun_beside_an_old_node_skips_npx(memory_dir, hermetic):
     fake_bin(bin_dir, "node", "echo v20.19.1")
     fake_bin(bin_dir, "npx")
     found = launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
-    assert [f.label for f in found] == ["bun x"]  # under an old Node, npm can refuse the package
+    assert [f.label for f in found] == ["bun x", "bun x, cached"]  # under an old Node, npm can refuse the package
 
 
 def test_bun_beside_a_new_node_gets_npx_first_for_its_offline_copy(memory_dir, hermetic):
@@ -149,4 +150,4 @@ def test_bun_beside_a_new_node_gets_npx_first_for_its_offline_copy(memory_dir, h
     fake_bin(bin_dir, "node", "echo v24.1.0")
     fake_bin(bin_dir, "npx")
     found = launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
-    assert [f.label for f in found] == ["npx", "npx, offline", "bun x"]
+    assert [f.label for f in found] == ["npx", "npx, offline", "bun x", "bun x, cached"]

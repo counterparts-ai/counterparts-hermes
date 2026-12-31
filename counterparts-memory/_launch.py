@@ -20,7 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-PACKAGE = "counterparts@latest"
+PACKAGE_NAME = "counterparts"
+PACKAGE = f"{PACKAGE_NAME}@latest"
 BIN = "counterparts-mcp"
 MIN_NODE = (22, 15)
 CONFIG_NAME = "claude-code.json"
@@ -187,6 +188,7 @@ def launches(
         # With no network npx cannot look up "latest"; offline mode runs the copy npm cached.
         found.append(Launch("npx, offline", npx, {**env, "npm_config_offline": "true"}, cwd))
     if rt["bun"]:
-        # Last: bun has no offline way to run a cached copy, so npx goes first where it can run.
         found.append(Launch("bun x", [rt["bun"], "x", "--package", PACKAGE, BIN, *tail], env, cwd))
+        # With no network bun cannot look up "latest" either; the bare name runs its cached copy.
+        found.append(Launch("bun x, cached", [rt["bun"], "x", "--package", PACKAGE_NAME, BIN, *tail], env, cwd))
     return found

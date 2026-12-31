@@ -129,10 +129,6 @@ class CounterpartsMemoryProvider(MemoryProvider):
 
     # -- lifecycle hooks: none of these waits on the server -------------------------------
 
-    def on_turn_start(self, turn_number: int, message: str, **kwargs: Any) -> None:
-        if self._engine:
-            self._engine.note_turn_start(kwargs.get("remaining_tokens"))
-
     def sync_turn(self, user_content: str, assistant_content: str, *, session_id: str = "",
                   messages: Optional[list[dict[str, Any]]] = None) -> None:
         """Sends nothing: Counterparts keeps what the model chose to save, not the transcript.

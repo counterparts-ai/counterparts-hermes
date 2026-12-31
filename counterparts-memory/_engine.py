@@ -73,8 +73,8 @@ PRE_COMPRESS_NOTE = (
     "has not been saved yet, marked 'not yet saved to memory'."
 )
 NUDGE = (
-    "## Counterparts: save before context is cut\n"
-    "- Earlier turns are being compressed. If something worth keeping has not been saved yet, "
+    "## Counterparts: earlier turns were compressed\n"
+    "- If the summary above holds something worth keeping that has not been saved yet, "
     "save it now with `remember`."
 )
 
@@ -90,7 +90,6 @@ class Options:
     wake_wait: float = 5.0
     recall_budget: float = 1.5
     recall_max_chars: int = 3000
-    low_context_tokens: int = 8000
 
     @classmethod
     def from_mapping(cls, raw: Optional[dict[str, Any]]) -> "Options":
@@ -119,7 +118,7 @@ class _Session:
     delivered: bool = False
     nudge: bool = False
     waking: bool = False
-    ready: threading.Event = field(default_factory=threading.Event)
+    settled: threading.Event = field(default_factory=threading.Event)  # a wake attempt finished
     lock: threading.Lock = field(default_factory=threading.Lock)
     wake_lock: threading.Lock = field(default_factory=threading.Lock)  # one wake at a time
 
@@ -222,9 +221,10 @@ class Engine:
         if self.passive or self._closed:
             return ""
         sess = self._session(sid)
-        if sess.cp_session is None:
-            self._wake_in_background(sid)
-            sess.ready.wait(self.options.wake_wait)
+        if sess.cp_session is None and self._wake_in_background(sid):
+            # Wait only while a wake is under way. After a failed start nothing is under way
+            # until the retry time, so those turns do not wait at all.
+            sess.settled.wait(self.options.wake_wait)
         if sess.cp_session is None:
             return ""  # still starting: the wake goes out with a later turn
         parts: list[str] = []
@@ -262,11 +262,10 @@ class Engine:
         if not self.passive:
             self.warm()
 
-    def note_turn_start(self, remaining_tokens: Any = None) -> None:
-        if isinstance(remaining_tokens, (int, float)) and 0 < remaining_tokens < self.options.low_context_tokens:
-            self._session(self._current).nudge = True
-
     def note_pre_compress(self) -> str:
+        """Before Hermes compresses. Hermes gives no earlier warning, so there are two parts: a
+        line that asks the summary to keep what is not saved yet, and a reminder to save, which
+        reaches the model with the next turn's memory context."""
         self._session(self._current).nudge = True
         return PRE_COMPRESS_NOTE
 
@@ -289,14 +288,16 @@ class Engine:
 
         self._spawn_thread(run, name="counterparts-start").start()
 
-    def _wake_in_background(self, sid: str) -> None:
+    def _wake_in_background(self, sid: str) -> bool:
+        """Start a wake for this session unless one is running. True while one is under way."""
         sess = self._session(sid)
         with sess.lock:
-            if sess.cp_session is not None or sess.waking or self._closed:
-                return
-            if time.monotonic() < self._retry_after:
-                return
+            if sess.waking:
+                return True
+            if sess.cp_session is not None or self._closed or time.monotonic() < self._retry_after:
+                return False
             sess.waking = True
+            sess.settled.clear()
 
         def run() -> None:
             try:
@@ -305,8 +306,10 @@ class Engine:
                 logger.warning("Counterparts wake failed (the session goes on without it): %s", exc)
             finally:
                 sess.waking = False
+                sess.settled.set()
 
         self._spawn_thread(run, name="counterparts-wake").start()
+        return True
 
     # -- tools ----------------------------------------------------------------------------
 
@@ -359,7 +362,6 @@ class Engine:
                 raise McpError(f"wake returned no session id: {text[:200]}")
             sess.wake_text = text
             sess.cp_session = str(cp)
-            sess.ready.set()
 
     def _call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
         client = self._ensure_client()

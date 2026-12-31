@@ -23,18 +23,6 @@ FACT = "Invented for a test: the lighthouse keeper's parrot is called Quillon."
 
 shutil.copytree(plugin_src, hermes_home / "plugins" / "counterparts-memory",
                 ignore=shutil.ignore_patterns("__pycache__"))
-settings = {"data_dir": str(memory)}
-# By default the provider picks its own launcher, as it would for a user. To pin one:
-# REAL_PATH_LAUNCHER=npx (or bunx) scripts/test.sh --real
-PINNED = {
-    "npx": ["npx", "-y", "-p", "counterparts@latest", "counterparts-mcp"],
-    "bunx": ["bun", "x", "--package", "counterparts@latest", "counterparts-mcp"],
-}
-pinned = os.environ.pop("REAL_PATH_LAUNCHER", "")
-if pinned:
-    settings["command"] = PINNED[pinned]
-(hermes_home / "counterparts-memory.json").write_text(json.dumps(settings))
-
 os.chdir(hermes_repo)
 sys.path.insert(0, str(hermes_repo))
 from plugins.memory import load_memory_provider  # noqa: E402
@@ -54,6 +42,19 @@ def engine_facts(provider):
     }
 
 
+# The folder is saved the way `hermes memory setup` saves it: through the provider's save_config.
+load_memory_provider("counterparts-memory").save_config({"data_dir": str(memory)}, str(hermes_home))
+settings_file = hermes_home / "counterparts-memory.json"
+out["saved_settings"] = json.loads(settings_file.read_text())
+# By default the provider picks its own launcher, as it would for a user. To pin one:
+# REAL_PATH_LAUNCHER=npx (or bunx) scripts/test.sh --real
+PINNED = {
+    "npx": ["npx", "-y", "-p", "counterparts@latest", "counterparts-mcp"],
+    "bunx": ["bun", "x", "--package", "counterparts@latest", "counterparts-mcp"],
+}
+if os.environ.get("REAL_PATH_LAUNCHER"):
+    settings_file.write_text(json.dumps({**out["saved_settings"], "command": PINNED[os.environ["REAL_PATH_LAUNCHER"]]}))
+
 first = load_memory_provider("counterparts-memory")
 out["provider_class"] = type(first).__name__
 out["available"] = first.is_available()
@@ -66,6 +67,15 @@ with ProviderHarness(first, session_id="hermes-session-one") as h:
         "remember", {"text": FACT, "title": "The keeper's parrot", "about": "owner"}))
     out["tool_names"] = sorted(t["name"] for t in first.get_tool_schemas())
     out["first"] = engine_facts(first)
+    out["turn_start_kwargs"] = sorted(next(kw for hook, kw in h.events if hook == "on_turn_start"))
+    # Compression, as the manager announces it: a line for the summary, then the session's new id.
+    manager = h.agent._memory_manager
+    out["pre_compress"] = manager.on_pre_compress(list(h.history))
+    manager.on_session_switch("hermes-session-one-compressed", parent_session_id="hermes-session-one")
+    h.agent.session_id = "hermes-session-one-compressed"
+    h.turn("Thank you. Please carry on with the lighthouse story.")
+    out["after_compress_recall"] = h.latest_recall
+    out["after_compress"] = engine_facts(first)
     h.end_session()
 out["first_hooks"] = h.hook_order
 

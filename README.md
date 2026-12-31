@@ -22,8 +22,8 @@ then the hosted package.
 
 Hermes has one slot for an outside memory provider. This puts Counterparts in it, the way
 you would pick Mem0 or Honcho. It runs the local Counterparts server on your computer and
-talks to it directly. There is no sign-in and no key. Once the server is on your computer
-it works without a network.
+talks to it directly. There is no sign-in and no key. After the first run has downloaded
+the server, it works without a network.
 
 ## What you need
 
@@ -59,8 +59,8 @@ provider uses that copy and downloads nothing.
 - **The model saves memories itself**, in its own words, with the `remember` tool, and
   hands back at the end with `session_end`. Counterparts keeps what the model chose to
   save. It does not keep the transcript, and the provider does not send it.
-- **Before Hermes compresses a long conversation** the provider reminds the model to save
-  anything it has not saved yet.
+- **When Hermes compresses a long conversation** the provider asks the summary to keep
+  what has not been saved yet, and reminds the model to save it on the next turn.
 
 The tools the model gets: `remember`, `recall`, `delete_memory`, `session_end`, `chapter`,
 `self_page`, `status`, `meet`, `dream`, `reflect`. They are the local server's own tools,

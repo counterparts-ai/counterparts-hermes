@@ -221,16 +221,6 @@ def test_pre_compress_leaves_a_line_for_the_summary_and_a_reminder_next_turn(mak
     assert eng.prefetch("carry on with the plan", "hermes-1") == ""  # said once
 
 
-def test_low_context_at_turn_start_brings_the_reminder_before_the_cut(make_engine):
-    eng = make_engine()
-    eng.bind("hermes-1")
-    eng.prefetch("hello there friend", "hermes-1")
-    eng.note_turn_start(remaining_tokens=200_000)
-    assert eng.prefetch("carry on with the plan", "hermes-1") == ""
-    eng.note_turn_start(remaining_tokens=3_000)
-    assert "save it now" in eng.prefetch("carry on with the plan", "hermes-1")
-
-
 # -- failure: log and continue ---------------------------------------------------------------
 
 
@@ -245,11 +235,15 @@ def test_a_server_that_dies_is_restarted_once_and_the_call_goes_through(make_eng
 
 
 def test_a_server_that_will_not_start_never_breaks_the_turn(make_engine, memory_dir):
-    eng = make_engine("--refuse-start", wake_wait=1.0)
+    eng = make_engine("--refuse-start", wake_wait=5.0)
     eng.bind("hermes-1")
     started = time.monotonic()
     assert eng.prefetch("hello there friend", "hermes-1") == ""
-    assert time.monotonic() - started < 3.0
+    assert time.monotonic() - started < 3.0  # the failed start ends the wait; it is not sat out
+    assert wait_until(lambda: eng._retry_after > time.monotonic())
+    started = time.monotonic()
+    assert eng.prefetch("and a second message", "hermes-1") == ""
+    assert time.monotonic() - started < 0.2  # while it is left alone, a turn does not wait at all
     out = json.loads(eng.handle_tool_call("remember", {"text": "Invented: not saved."}))
     assert "not reachable" in out["error"]
     eng.note_turn()
