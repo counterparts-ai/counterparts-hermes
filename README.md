@@ -34,7 +34,7 @@ the server, it works without a network.
 ## Install
 
 ```
-hermes plugins install counterparts-ai/counterparts-hermes#counterparts-memory
+hermes plugins install counterparts-ai/counterparts-hermes/counterparts-memory
 hermes memory setup
 ```
 
@@ -42,11 +42,29 @@ In `hermes memory setup`, pick `counterparts-memory`. It asks one question: whic
 to keep the memory in. Press Enter to use `~/.counterparts`. Then start a new Hermes
 session.
 
-You do not have to install Counterparts first. The first session downloads the npm package
-`counterparts` and runs it (`npx -y -p counterparts@latest counterparts-mcp`, or `bun x`
-where there is no npx). That first start can take a minute; the session carries on without
-memory until it is ready. If `counterparts-mcp` is already installed on your PATH, the
-provider uses that copy and downloads nothing.
+`hermes memory status` shows whether it is ready. If it is not, it says why: no Bun or
+Node, a Node that is too old, or an installed Counterparts that is too old (with the
+command that updates it).
+
+**Which Counterparts it runs.**
+
+- If `counterparts-mcp` is already on your PATH (you use Counterparts with Claude Code,
+  say), the provider runs that copy. It must be 0.4.17 or later. An older one is not
+  started; the provider tells you the version it found and how to update.
+- If it is not installed, the first session downloads the npm package `counterparts`,
+  version 0.4.17, and runs it (`npx -y -p counterparts@0.4.17 counterparts-mcp`, or
+  `bun x` where there is no npx). It is always that one version, the one this provider was
+  tested with, and never "whatever is newest". That first start can take a minute. The
+  session carries on without memory until it is ready, and a memory tool called in that
+  minute answers "still starting, try again in a moment".
+
+## Check it works (one minute)
+
+1. Start a Hermes session and tell it a fact: "Remember that my boat is called Quillon."
+2. Close it and start a new session.
+3. Ask: "What is my boat called?"
+
+It should answer from memory. If it does not, run `hermes memory status`.
 
 ## What happens in a session
 
@@ -56,6 +74,9 @@ provider uses that copy and downloads nothing.
 - **On each message** it looks up what the memory holds about that message and adds the
   matches. This is a local lookup and takes a few milliseconds. Some matches will be
   unrelated; they are marked as such.
+- **In a chat that stays open for days** (a gateway, say) the provider wakes the memory
+  again each new day, and after about four quiet hours, so the model gets the morning's
+  wake and its saves stay tied to a live session.
 - **The model saves memories itself**, in its own words, with the `remember` tool, and
   hands back at the end with `session_end`. Counterparts keeps what the model chose to
   save. It does not keep the transcript, and the provider does not send it.
@@ -63,8 +84,10 @@ provider uses that copy and downloads nothing.
   what has not been saved yet, and reminds the model to save it on the next turn.
 
 The tools the model gets: `remember`, `recall`, `delete_memory`, `session_end`, `chapter`,
-`self_page`, `status`, `meet`, `dream`, `reflect`. They are the local server's own tools,
-with their own descriptions (about 36 KB in every request). To offer only the first four
+`self_page`, `status`, `meet`, `dream`, `reflect`. The provider reads their descriptions
+from the local server when it starts and keeps a copy in your Hermes home folder for the
+next session (about 36 KB in every request). Before the server has ever started, the model
+gets short descriptions instead. To offer only the first four
 and `self_page`, put `"tools": "core"` in the settings file below.
 
 ## What is stored, and where
@@ -72,12 +95,16 @@ and `self_page`, put `"tools": "core"` in the settings file below.
 - **Your memory** is on your own computer, in `~/.counterparts`. Nothing in it is sent to
   Counterparts or to anyone else by this provider or by the local server. (The model you
   use with Hermes sees what is recalled, as it sees the rest of the conversation.)
-- **It is the same memory Claude Code uses** on this computer, if you use Counterparts
-  there. What one saves the other can recall.
+- **It is one memory with Claude Code's.** If you use Counterparts with Claude Code on
+  this computer, Hermes and Claude Code read and write the same memory: what one saves the
+  other recalls, the model in Hermes sees what was saved from Claude Code, and a delete in
+  one is a delete in both. To keep Hermes apart, give it its own folder (below).
 - **The provider's own settings** are in one small file, `counterparts-memory.json`, in
-  your Hermes home folder (`~/.hermes` by default).
-- **Network use.** `npx` or `bun x` asks the npm registry for the `counterparts` package
-  when a session starts. The local server also checks npm for a newer version from time to
+  your Hermes home folder (`~/.hermes` by default). Beside it, the folder
+  `counterparts-memory/` holds the copy of the tool descriptions. Neither holds memories.
+- **Network use.** If Counterparts is not installed, `npx` or `bun x` gets the
+  `counterparts` package from the npm registry at the first start (`npx` asks the registry
+  again at later starts; with no network, the downloaded copy runs). The local server also checks npm for a newer version from time to
   time. Neither sends anything about you or your memory.
 - **Your keys stay with Hermes.** The server is started with a short list of ordinary
   environment variables (PATH, HOME, language and proxy settings). Model keys and other
