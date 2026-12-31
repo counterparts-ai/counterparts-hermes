@@ -40,17 +40,24 @@ def test_nothing_starts_until_the_engine_is_bound(make_engine, memory_dir):
     assert calls(memory_dir) == []
 
 
-def test_bind_wakes_in_the_background_and_prefetch_delivers_the_wake_once(make_engine, memory_dir):
+def test_bind_starts_the_server_in_the_background_but_does_not_wake(make_engine, memory_dir):
     eng = make_engine()
     started = time.monotonic()
     eng.bind("hermes-1")
     assert time.monotonic() - started < 0.5  # initialize does not wait for the server
+    assert wait_until(lambda: eng._client is not None and eng._client.alive)
+    time.sleep(0.2)
+    assert tool_calls(memory_dir) == []  # a session nobody speaks in is never woken
+    assert calls(memory_dir)[0]["clientInfo"]["name"] == "hermes-agent"  # a local app, so wake is offered
+
+
+def test_the_first_prefetch_wakes_and_delivers_the_wake_once(make_engine, memory_dir):
+    eng = make_engine()
+    eng.bind("hermes-1")
     first = eng.prefetch("tell me about the harbour", "hermes-1")
     assert "Counterparts: your memory's wake" in first and "Fake wake: 0 memories" in first
     assert "wake" not in eng.prefetch("and the lighthouse there", "hermes-1").lower()
     assert len(tool_calls(memory_dir, "wake")) == 1
-    start = calls(memory_dir)[0]
-    assert start["clientInfo"]["name"] == "hermes-agent"  # the server offers wake to a local app by this
 
 
 def test_every_call_carries_the_session_id_wake_returned(make_engine, memory_dir):
@@ -195,7 +202,7 @@ def test_the_tool_list_is_the_servers_own_plus_delete_memory():
 def test_note_turn_returns_at_once_and_restarts_a_dead_server_off_the_turn_path(make_engine, memory_dir):
     eng = make_engine("--start-delay", "0.5")
     eng.bind("hermes-1")
-    assert wait_until(lambda: eng._session("hermes-1").cp_session is not None)
+    assert wait_until(lambda: eng._client is not None and eng._client.alive)
     first_pid = calls(memory_dir)[0]["pid"]
     eng._client._proc.kill()
     assert wait_until(lambda: not eng._client.alive)

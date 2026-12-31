@@ -99,7 +99,8 @@ class CounterpartsMemoryProvider(MemoryProvider):
             client_version=VERSION,
         )
         passive = str(kwargs.get("agent_context") or "primary") in _PASSIVE_CONTEXTS
-        # The server starts on a background thread from here; initialize does not wait for it.
+        # The server starts on a background thread from here; initialize does not wait for it,
+        # and the wake itself waits for the first message.
         self._engine.bind(session_id, scope=kwargs.get("cwd") or None, passive=passive)
 
     def shutdown(self) -> None:

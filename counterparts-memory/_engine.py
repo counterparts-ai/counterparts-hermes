@@ -178,7 +178,9 @@ class Engine:
         self.passive = passive
         self._closed = False
         if not passive:
-            self._wake_in_background(self._current)
+            # Only the server starts here. The wake waits for the first message: a wake starts
+            # a session and can use up the day's reminders, so one nobody reads must not happen.
+            self.warm()
 
     def switch(self, new_session_id: str, *, parent: str = "", reset: bool = False) -> None:
         """Hermes gave the conversation a new id. A reset is a new conversation; anything else
@@ -191,8 +193,6 @@ class Engine:
             else:
                 self._sessions[new_session_id] = old
             self._current = new_session_id
-        if not self.passive:
-            self._wake_in_background(new_session_id)
 
     def shutdown(self) -> None:
         self._closed = True

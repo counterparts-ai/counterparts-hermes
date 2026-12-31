@@ -50,8 +50,9 @@ provider uses that copy and downloads nothing.
 
 ## What happens in a session
 
-- **At the start** the provider wakes your memory and puts the wake in the model's memory
-  context: who it is with you, what is open, what is due.
+- **With your first message** the provider wakes your memory and puts the wake in the
+  model's memory context: who it is with you, what is open, what is due. A session you
+  open and close without a message wakes nothing.
 - **On each message** it looks up what the memory holds about that message and adds the
   matches. This is a local lookup and takes a few milliseconds. Some matches will be
   unrelated; they are marked as such.
