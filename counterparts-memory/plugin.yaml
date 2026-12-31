@@ -1,0 +1,16 @@
+name: counterparts-memory
+version: 0.1.0
+description: "Counterparts as your memory provider: long-term memory the AI writes itself, kept on your own computer. Runs the local Counterparts server (npm package counterparts; needs Bun or Node 22.15+). No keys, no sign-in."
+author: Resonant Ventures LLC
+requires_hermes: ">=1.1.0"
+provides_tools:
+  - chapter
+  - delete_memory
+  - dream
+  - meet
+  - recall
+  - reflect
+  - remember
+  - self_page
+  - session_end
+  - status
