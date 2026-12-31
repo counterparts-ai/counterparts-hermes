@@ -32,9 +32,11 @@ PROTECTED = tuple(REAL_HOME / name for name in (".counterparts", ".bansai", ".cl
 
 def assert_not_real(path) -> Path:
     """Fail loudly if *path* is, or is inside, a real memory folder."""
-    resolved = Path(path).resolve()
+    resolved = Path(os.path.realpath(path))
+    folded = tuple(part.casefold() for part in resolved.parts)
     for root in PROTECTED:
-        if resolved == root or root in resolved.parents:
+        mine = tuple(part.casefold() for part in Path(os.path.realpath(root)).parts)
+        if folded[:len(mine)] == mine:
             pytest.fail(f"HERMETIC GUARD: {resolved} is inside the real {root}", pytrace=False)
     return resolved
 

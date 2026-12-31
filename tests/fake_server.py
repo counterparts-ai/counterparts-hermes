@@ -43,7 +43,8 @@ args = parser.parse_args()
 store = Path(args.dir).resolve()
 real_home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
 for name in (".counterparts", ".bansai", ".claude-engram"):
-    if store == real_home / name or (real_home / name) in store.parents:
+    root = tuple(x.casefold() for x in Path(os.path.realpath(real_home / name)).parts)
+    if tuple(x.casefold() for x in Path(os.path.realpath(store)).parts)[:len(root)] == root:
         sys.stderr.write(f"fake server: REFUSING a real memory folder: {store}\n")
         sys.exit(97)
 if args.refuse_start:

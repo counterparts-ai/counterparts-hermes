@@ -238,7 +238,7 @@ def launches(
         for place in (folder, folder / STORE_NAME, folder / CONFIG_NAME):
             if is_protected(str(place)):  # each is resolved: a link into a real memory counts
                 raise _refuse(f"test guard: {place} is inside a real memory folder")
-        if is_protected(base.get("HOME")) or Path(base.get("HOME") or "/").resolve() == real_home():
+        if is_protected(base.get("HOME")) or _folded(base.get("HOME") or "/") == _folded(real_home()):
             raise _refuse("test guard: HOME is the real home; point it at a temporary folder")
 
     tail: list[str] = []

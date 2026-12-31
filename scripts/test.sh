@@ -12,6 +12,13 @@
 #
 # Every test makes and removes its own temporary home and memory folder. None opens ~/.counterparts.
 set -eu
+
+# Whatever of Hermes this script starts gets a temporary Hermes home, and never Hermes's
+# detached download of its default plugins. The tests set their own; this covers the rest.
+HERMES_HOME="${TMPDIR:-/tmp}/cp-hermes-script-home"
+HERMES_DISABLE_LAZY_INSTALLS=1
+export HERMES_HOME HERMES_DISABLE_LAZY_INSTALLS
+mkdir -p "$HERMES_HOME"
 cd "$(dirname "$0")/.."
 
 # hermes-agent commit the real-path test runs against (its hermes_sdk is in beta: bump on purpose).

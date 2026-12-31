@@ -213,6 +213,13 @@ def test_the_tool_list_comes_from_the_running_server_and_is_kept_for_the_next_se
     saved = json.loads((cache / "tools.json").read_text())
     assert saved["version"] == "0.4.17" and {t["name"] for t in saved["tools"]} >= {"remember", "recall"}
 
+    saved["version"] = "0.4.16"  # a list kept from another version is not used
+    stale = hermetic / "hermes-home" / "stale"
+    stale.mkdir(parents=True)
+    (stale / "tools.json").write_text(json.dumps(saved))
+    old = engine.Engine(engine.Options(data_dir=str(hermetic / "unused"), cache_dir=str(stale)))
+    assert old._read_tool_cache() is None
+
     later = make_engine("--refuse-start", cache_dir=str(cache))  # next session, server not up
     later.bind("hermes-2", passive=True)
     assert {t["name"]: t for t in later.tool_schemas()}["recall"]["description"] == "the server's own words for recall"
@@ -376,7 +383,8 @@ def test_a_save_on_a_session_gone_quiet_is_not_repeated_and_the_next_call_has_a_
     old = eng._session("hermes-1").cp_session
     backdate(memory_dir, old, 5)
     out = json.loads(eng.handle_tool_call("remember", {"text": "Invented: saved while the session was gone."}))
-    assert out["stored"] is True and out["sessionRefused"] == "session-not-live"
+    assert out["stored"] is True
+    assert "sessionRefused" not in out and "sessionNote" not in out  # the model has no wake tool to call
     assert len(tool_calls(memory_dir, "remember")) == 1  # carried out once; a retry would save it twice
     assert wait_until(lambda: eng._session("hermes-1").cp_session not in (None, old))
     out = json.loads(eng.handle_tool_call("remember", {"text": "Invented: saved under the new session."}))

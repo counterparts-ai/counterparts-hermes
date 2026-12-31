@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shutil
 import threading
 import time
 from dataclasses import dataclass, field
@@ -414,8 +415,10 @@ class Engine:
                 result = self._call(server_tool, args, bounded=True)  # once
             else:
                 # The call was carried out, only without a session. Do not repeat it (a save
-                # would be saved twice); the next calls carry a live session.
+                # would be saved twice); the next calls carry a live session. The server's
+                # note says to call `wake`, which the model cannot do, so it is left out.
                 self._wake_in_background(sid)
+                result = without_session_note(result)
         if not session_refusal(result):
             sess.last_used = self._clock()
         return format_tool_result(result)
@@ -448,7 +451,13 @@ class Engine:
         except (OSError, ValueError):
             return None
         tools = data.get("tools") if isinstance(data, dict) else None
-        return tools if isinstance(tools, list) and tools else None
+        if not isinstance(tools, list) or not tools:
+            return None
+        # Kept per server version: after an update the list is read from the server again.
+        expected = _launch.installed_version(shutil.which(_launch.BIN)) or _launch.PINNED_VERSION
+        if not self.options.command and data.get("version") != expected:
+            return None
+        return tools
 
     def _write_tool_cache(self, client: StdioMcpClient) -> None:
         path = self._tool_cache_path()
@@ -627,6 +636,14 @@ def session_refusal(result: dict[str, Any]) -> Optional[str]:
     if structured.get("sessionRefused") in SESSION_GONE:
         return "ignored"
     return None
+
+
+def without_session_note(result: dict[str, Any]) -> dict[str, Any]:
+    structured = result.get("structuredContent")
+    if not isinstance(structured, dict):
+        return result
+    kept = {k: v for k, v in structured.items() if k not in ("sessionRefused", "sessionNote")}
+    return {**result, "structuredContent": kept, "content": [{"type": "text", "text": json.dumps(kept)}]}
 
 
 def _truthy(value: Any) -> bool:
