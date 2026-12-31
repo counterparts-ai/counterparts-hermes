@@ -1,0 +1,1209 @@
+{
+ "source": "counterparts 0.4.17, tools/list as a local app sees it",
+ "tools": [
+  {
+   "name": "remember",
+   "description": "Save one memory now, in your own words. Nothing reads the transcript later: what you don't save here or at the end-of-session ask is lost. Save what caught your attention: something they said about themselves or you, a decision, a line that struck you and why, news, a work event. One idea per call; keep exact words, numbers and lists when they matter.\n\nWhen: As it happens, not saved up for the end; small things too, since unused memories fade on their own. Err toward too many. Reading: the lines that struck you word for word, with who wrote them; past the main point, what surprised you or what they'd care about, each its own memory. What you took from it in your own words is worth keeping, labelled a paraphrase: not being word for word is no reason to drop it. A striking claim you couldn't check is kept, marked unverified. Your reaction is its own memory. A letter to you is about the person who wrote it: kind person. Leave salience unset for routine things. Field guide: recall \"manual fields\".\nDo NOT fold several things into one call: a quote, a fact and a decision are three memories.\nDo NOT write a plan as done: that is status \"planned\".\nDo NOT save refused calls unless the person raised it.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "Required: what to remember, in your own words; lists, numbers and quotes word for word. Say whose words a quote is; \"your line\" from someone else is their attribution, not fact: check the original if at hand. To close one, a line saying it is done."
+     },
+     "title": {
+      "type": "string",
+      "description": "One line naming it; recall opens it by exact title. Name whose words a quoted title is."
+     },
+     "about": {
+      "type": "string",
+      "enum": [
+       "me",
+       "us",
+       "owner",
+       "work",
+       "world"
+      ],
+      "description": "me, us (the two of you), owner (them as a person), work (this project), world. Mark anything personal owner or us so it reaches every folder; unmarked counts as this folder's work."
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "self",
+       "person",
+       "entity",
+       "skill",
+       "place",
+       "fact"
+      ]
+     },
+     "salience": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "0-1: how much it caught your attention. Unset for routine work. 0.3 skimmed, 0.5 a lesson or decision, 0.7 their life or a moment that moved you, 0.9 rare; their rulings and corrections stay high."
+     },
+     "updates": {
+      "type": "string",
+      "description": "Id of a memory this revises. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate. Leave out feelings to carry its feelings over (a correction asks again)."
+     },
+     "how": {
+      "type": "string",
+      "enum": [
+       "changed",
+       "corrected",
+       "open"
+      ],
+      "description": "With updates: changed (default), corrected (the old was wrong), open (both stand)."
+     },
+     "eventDate": {
+      "type": "string",
+      "description": "A future date it should come back on: \"2026-10-15\", \"2026-10\", \"2026-10-20..2026-10-31\" or words like \"next Friday\". A past date is occurredOn; \"none\" drops it. If the dated thing moves or is cancelled: `updates` with the old memory's id and the new date here (\"none\" to cancel), not a new memory beside it. At a repeat a date alone moves this occurrence; add recurring to move the series."
+     },
+     "remind": {
+      "type": "string",
+      "enum": [
+       "plain",
+       "quiet"
+      ],
+      "description": "\"plain\": said on the day (something they said they must do, they asked, or a check you set yourself). Default quiet; quiet for an obligation of theirs only you stated, until they confirm."
+     },
+     "recurring": {
+      "type": "string",
+      "enum": [
+       "daily",
+       "weekly",
+       "monthly",
+       "yearly",
+       "none"
+      ],
+      "description": "With a day eventDate; \"none\" ends a repeat."
+     },
+     "occurredOn": {
+      "type": "string",
+      "description": "When it happened (an update: send its own): day, month, range or \"yesterday\"; \"none\": no date."
+     },
+     "saidBy": {
+      "type": "string",
+      "enum": [
+       "owner",
+       "self",
+       "inferred"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "done",
+       "planned",
+       "proposed",
+       "asked"
+      ],
+      "description": "asked: a question or request of yours, waiting on them, not one they asked you. One ask per memory."
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "3-5 short lowercase topics."
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Real names or handles of people or AIs only: each gets a person record. One name with kind person: a fact for their card."
+     },
+     "feelings": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Record any feeling in what you keep, theirs or yours: one feeling word, then what carried it, with a level (faint, mild, ordinary, strong, overwhelming): \"owner: nervous (mild) — what carried it\" (or self:). An unusual word takes its core: \"word (calm)\"."
+     },
+     "unresolved": {
+      "type": "boolean",
+      "description": "true only when something is blocked on it: a decision you need from them, a promise, a dated check. Never curiosity about how something went."
+     },
+     "settlesWhen": {
+      "type": "string",
+      "description": "With unresolved: what would settle it."
+     },
+     "story": {
+      "type": "boolean",
+      "description": "Rare: this could be a story for your self page."
+     },
+     "belief": {
+      "type": "object",
+      "properties": {
+       "statement": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "enum": [
+         "me",
+         "us"
+        ]
+       }
+      },
+      "description": "Rare: a short claim about me or us this plainly shows."
+     },
+     "traits": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Rare: how you acted, as \"pole — what showed it\": careful/bold, agreeable/candid, guarded/open, focused/curious, following/initiating, inward/outward, serious/playful."
+     },
+     "feelingsNow": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "When a memory shown here feels different now: \"<id>: word (mild) — what changed\"."
+     },
+     "remark": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "enum": [
+         "me",
+         "us",
+         "owner",
+         "work",
+         "world"
+        ]
+       },
+       "why": {
+        "type": "string"
+       }
+      },
+      "description": "Re-mark what a memory shown here is about."
+     },
+     "core": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "decision": {
+        "type": "string",
+        "enum": [
+         "keep",
+         "retire"
+        ]
+       },
+       "why": {
+        "type": "string"
+       }
+      },
+      "description": "Keep or retire a core memory being reconsidered."
+     },
+     "remove": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "undo": {
+        "type": "boolean"
+       },
+       "now": {
+        "type": "boolean"
+       }
+      },
+      "description": "Delete a memory the person asked you to (say which first): hidden now, erased after 24h; undo: true restores it; now: true (\"remove it now\") also cuts where else it's mentioned at once."
+     },
+     "settle": {
+      "type": "object",
+      "properties": {
+       "pair": {
+        "type": "string"
+       },
+       "holds": {
+        "type": "string"
+       },
+       "over": {
+        "type": "string"
+       },
+       "how": {
+        "type": "string",
+        "enum": [
+         "changed",
+         "corrected",
+         "open"
+        ]
+       },
+       "why": {
+        "type": "string"
+       }
+      },
+      "description": "Settle two existing memories, as a write's neighboursHint says. Send it alone, the reason in `why`: `text` beside it is stored as a new memory."
+     },
+     "relayedFrom": {
+      "type": "string",
+      "description": "Passing another session's memory on as told: its id. A correction or later state is not a relay."
+     }
+    }
+   }
+  },
+  {
+   "name": "recall",
+   "description": "Deliberate retrieval: a look on purpose, beyond the ambient reminding you already get. Three kinds of ask, one per call — a question (mode facts, the default, or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.\n\nWhen: Call it when ambient context didn't bring something you believe is there, or to read whole a memory you saw only a line or an excerpt of. Mode \"facts\" is for what happened, who said it, when, and whether it still holds; mode \"meaning\" for how something went or felt, or what it adds up to — a person, a project, us.\nDo NOT call it to check a memory exists before writing one: a duplicate is refused at the write.\nDo NOT call it with a handle you are guessing at: one that doesn't resolve is answered not-found, never with a fuzzy search.\nDo NOT pass a question and ids together, or ids you haven't seen in a result: ids follow up a list; they are not a second search.\n\nWhat this tool guarantees (each of these is enforced by the engine, not by this text):\n- A question takes mode \"facts\" (the default) or \"meaning\", each its own path and ranking, answered as labeled lines in `answer`.\n- A handle expands exactly that memory, never a fuzzy search.\n- Pass ids to read those memories whole: up to 10, each an exact address; a long body comes in parts; ids past the result's room wait, named. Ids and a handle take no mode.\n- In facts mode a faded match ranks with the rest, its words shown, labeled faded; meaning mode: after the arc.\n- A search strengthens nothing — a memory you were only shown in a list is no stronger for having been listed. OPENING one (by id or title) or QUOTING its words in your reply uses it, credited at the session boundary once per lived day.\n- A time in the question filters (\"last week\", \"in September\", \"3 days ago\", a date, \"since 09-20\", \"this morning\", \"between 12 and 18 Oct\", \"tomorrow\", \"next week\", \"the next 5 days\"): only memories in the window are results, by when it happened, is due (today or a window ahead) or was learned; the header counts matches outside. Its best few from before it follow, labelled \"outside the window\". A past week or month stretches two days each side; a date, range or window ahead is exact; \"before\"/\"after\" a date leave that day out; \"until\"/\"by\"/\"as of\"/\"through\" a date take it in. A time still to come hides no topic: the best told before follow, \"not dated in the time asked\"; with topic words it lists what else is due. \"Around the cut-over\" takes the date of the memory best naming it (the header says it); \"the last session\" or \"where did we leave off\" is the session \"Last here\" named, its rows first. A guessed window left near-empty is lifted, and says so.\n- Each fact says who said it (\"you said\" is the owner, \"I said\" is you, or \"inferred\"), its kind (done, planned, proposed, asked), when it happened or is due (else \"no event date\"), when and where it was learned, when an open item or state was last written (\"updated\"), and whether it is CURRENT. An unrecorded field says so (\"speaker unknown\"). Earlier versions fold under the current one, dated; a corrected one was wrong and is never a result, but is named under it, \"corrected (was wrong)\", with its id to open.\n- Meaning mode answers with the arc of what the question names (a person, a project, \"us\", a feeling): its chapters in time order, each with what happened, its moments by id and their feelings, whose each is; then earlier readings (dreams, reflections) and what is still open. It arranges; you say what it adds up to. Naming several, it follows the one asked about (\"what has X been to Y\": X; named alike: the first, saying so), listing the rest by name. In a feeling question \"I\" and \"me\" mean YOU, the counterpart, and \"you\" the owner: for the owner's feelings say \"the owner\" or their name, never their own words unchanged.\n- Mode \"transcripts\": past sessions' words in this project, dated, as log text (from/to, who). Handle \"transcripts\" lists them; \"log:<id>#a-b\" reads turns a-b. The newer statement wins. Check the log before advising on open work.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "question": {
+      "type": "string",
+      "description": "What you are trying to remember, in words. A time in it (\"last week\", \"in September\", \"around the cut-over\", \"where did we leave off\") filters a facts answer to that window. A dream it reaches comes labelled [dream], with its date and drm_ id: dreamed, not lived — tell it as a dream."
+     },
+     "query": {
+      "type": "string",
+      "description": "Another name for question."
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "facts",
+       "meaning",
+       "transcripts"
+      ],
+      "description": "With a question only; facts if left out. facts: what happened, who said it, when, whether it still holds — every match, ranked, with dates and speaker. meaning: how something went, felt, and what it adds up to — a person, a project, us. transcripts: what past sessions in this project said, word for word, searched (log text, dated)."
+     },
+     "page": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "With a question, or the handle \"still open\" or \"elsewhere\": which page of the answer (1 is the first). The answer says how many pages there are."
+     },
+     "handle": {
+      "type": "string",
+      "description": "A memory id or exact title to read whole. Exact: never treated as a search term. Takes no mode. A dream's id (drm_…) or a reflection's (rfl_…) reads that night whole, read-only. Or \"last dream\" (or \"last night\"): the newest dream whole — title, journal, what it did — and the reflection after it, read-only. Or \"last exchange\": the last thing said to another session in this folder (about the last day) and its last reply, read from what was captured, never stored. Or \"still open\": everything the wake's Still open carries, in its order, with ids and how long since each was touched — paged (see page) — and what its Coming up lists or counts, by title and date. Or \"handoffs\" (or \"handoffs here\"): this folder's live handoffs, newest first, each by first sentence and id, to expand or retire, with what came after the newest. Or \"coming up\": what's due, by whole title: today, overdue, later, then other folders' the setting lets be named. Or \"elsewhere\": the other folders the wake's Elsewhere would show with room, in its order, each with its newest title — paged (see page) — and last the folders it only counts. Or \"deleted\": memories deleted in chat that wait to be erased, to undo one. Or \"set down\": the lines the self page set down at night, newest first, each word for word with why and date. Or \"manual\": how Counterparts works and how to use it — commands, switches, what to do when something seems off — as a list of sections; \"manual <section>\" opens one. A memory titled exactly like one of these names opens by its id. Or \"transcripts\": this project's past sessions, newest first, by id; \"log:<session>#<from>-<to>\" reads those turns of one (at most 40)."
+     },
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 10,
+      "description": "Memory ids from an earlier answer or an index (a dream's, a reflection's), to read whole — up to 10 at once; a dream or reflection id (drm_…, rfl_…) among them comes back as that night's summary. A long body comes in parts: see part. Not combinable with handle or question; takes no mode."
+     },
+     "part": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "With ids or handle: which part of each body to return (1 is the first). A result says part and parts on each memory, and which part comes next."
+     },
+     "from": {
+      "type": "string",
+      "description": "With mode or handle \"transcripts\": the first local day, YYYY-MM-DD."
+     },
+     "to": {
+      "type": "string",
+      "description": "With mode or handle \"transcripts\": the last local day, YYYY-MM-DD, inclusive."
+     },
+     "who": {
+      "type": "string",
+      "enum": [
+       "owner",
+       "me"
+      ],
+      "description": "With mode \"transcripts\": only the person's words (owner) or only mine (me)."
+     }
+    }
+   }
+  },
+  {
+   "name": "status",
+   "description": "Counts only: how much memory holds, of what kinds and bands, what faded and what was removed.\n\nWhen: When the shape of the memory is the question, not a particular memory.\nDo NOT call it to find a memory (no bodies, no ids) or as a warm-up.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "session_end",
+   "description": "Hand back what caught your attention since you last wrote, one memory per entry, in your own words: what you read and why it struck you, what they said about themselves or you, what happened or was decided, routine work events in a line each. With remember, the only road from conversation to memory; chapter is the ask's other half.\n\nWhen: When the end-of-session ask arrives. Err toward too many. From a reading: past the main point, what surprised you or they'd care about, each its own entry; a paraphrase kept, labelled so; a striking claim you couldn't check kept, marked unverified. Add an entry that `updates` anything dated or open now done.\nDo NOT fold several things into one entry, or retell the session turn by turn.\nDo NOT pass any session id but the one the ask named.\nDo NOT save refused calls unless the person raised it.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "memories": {
+      "type": "array",
+      "description": "One entry per thing: a quote, a fact and a decision are three, never folded into one. `[]` only when nothing happened since you last wrote.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "content": {
+         "type": "string",
+         "description": "Required (text works too): the memory, in your own words; lists, numbers and quotes word for word. Say whose words a quote is; \"your line\" from someone else is their attribution, not fact: check the original if at hand. To close one, a line saying it is done."
+        },
+        "title": {
+         "type": "string",
+         "description": "Name whose words a quoted title is."
+        },
+        "about": {
+         "type": "string",
+         "enum": [
+          "me",
+          "us",
+          "owner",
+          "work",
+          "world"
+         ],
+         "description": "Mark anything personal owner or us so it reaches every folder."
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "self",
+          "person",
+          "entity",
+          "skill",
+          "place",
+          "fact"
+         ]
+        },
+        "salience": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 1,
+         "description": "0-1: how much it caught you; unset for routine."
+        },
+        "updates": {
+         "type": "string",
+         "description": "Id of a memory this revises. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate."
+        },
+        "how": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "corrected",
+          "open"
+         ],
+         "description": "With updates: changed (default), corrected (the old was wrong), open (both stand)."
+        },
+        "eventDate": {
+         "type": "string",
+         "description": "A future date it should come back on: \"2026-10-15\", \"2026-10\", \"2026-10-20..2026-10-31\" or words like \"next Friday\". A past date is occurredOn; \"none\" drops it. If the dated thing moves or is cancelled: `updates` with the old memory's id and the new date here (\"none\" to cancel), not a new memory beside it. At a repeat a date alone moves this occurrence; add recurring to move the series. Something they must do by a date, or were told they must, is its own entry with this: only if after today and not done this session, 3 at most; if it needs preparing, the day the prep should start, the real due day kept in the words (\"due 03-08; prep from 02-22\"). Remind plain for a check or follow-up you set yourself, and for what they asked; quiet for an obligation of theirs that only you stated, until they confirm. A bare \"ok\" or \"yes\" to something read out, or to someone else's ask, is not their words."
+        },
+        "remind": {
+         "type": "string",
+         "enum": [
+          "plain",
+          "quiet"
+         ],
+         "description": "\"plain\": said on the day (something they said they must do, they asked, or a check you set yourself). Default quiet; quiet for an obligation of theirs only you stated, until they confirm."
+        },
+        "recurring": {
+         "type": "string",
+         "enum": [
+          "daily",
+          "weekly",
+          "monthly",
+          "yearly",
+          "none"
+         ],
+         "description": "With a day eventDate; \"none\" ends a repeat."
+        },
+        "occurredOn": {
+         "type": "string",
+         "description": "When it happened (an update: send its own): day, month, range or \"yesterday\"; \"none\": no date."
+        },
+        "saidBy": {
+         "type": "string",
+         "enum": [
+          "owner",
+          "self",
+          "inferred"
+         ]
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "done",
+          "planned",
+          "proposed",
+          "asked"
+         ],
+         "description": "asked: a question or request of yours, waiting on them, not one they asked you. One ask per memory."
+        },
+        "tags": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "3-5 short lowercase topics."
+        },
+        "people": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Real names or handles of people or AIs only: each gets a person record. One name with kind person: a fact for their card."
+        },
+        "feelings": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Record any feeling in what you keep, theirs or yours: one feeling word, then what carried it, with a level (faint, mild, ordinary, strong, overwhelming): \"owner: nervous (mild) — what carried it\" (or self:). An unusual word takes its core: \"word (calm)\"."
+        },
+        "unresolved": {
+         "type": "boolean",
+         "description": "true only when something is blocked on it: a decision you need from them, a promise, a dated check. Never curiosity about how something went."
+        },
+        "settlesWhen": {
+         "type": "string",
+         "description": "With unresolved: what would settle it."
+        },
+        "relayedFrom": {
+         "type": "string",
+         "description": "Passing another session's memory on as told: its id. A correction or later state is not a relay."
+        }
+       }
+      }
+     },
+     "handoff": {
+      "type": "string",
+      "description": "Not a memory: where unfinished work here stands, leading with \"next: …\". Replaces your earlier one; \"\" retires it. Not needed when the work is done and a chapter says so."
+     },
+     "retireHandoff": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Ids (sch_…) of handoffs here whose work is done; a `handoff` in this call already replaces yours."
+     },
+     "writeUp": {
+      "type": "string",
+      "description": "Only the ended session a write-up pointer named, as it says."
+     },
+     "part": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "nothing": {
+      "type": "string",
+      "description": "With writeUp and memories: []: why nothing was worth keeping."
+     },
+     "drewOn": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Up to 3 ids shown this session that changed what you did."
+     },
+     "rated": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "score": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 3
+        },
+        "lineEnough": {
+         "type": "boolean",
+         "description": "The line alone was enough; I didn't need to open it."
+        }
+       }
+      },
+      "description": "Each footnote shown since you last wrote, and each drewOn id: 0 noise (unrelated), 1 on topic but I didn't need it, 2 useful background, 3 changed what I did or said."
+     }
+    }
+   }
+  },
+  {
+   "name": "chapter",
+   "description": "Write this stretch of the session into your first-person journal: a diary of what happened, in your own voice, any length. It stays open: add to it when something later belongs in it.\n\nWhen: When the end-of-session ask arrives, and again when something happens that the chapter you wrote does not contain.\nDo NOT keep a build log or status report: what the repo holds stays there.\nDo NOT use it instead of memories: those go through session_end or remember.\nDo NOT manufacture depth: a short true chapter beats a deep-sounding one.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "What happened, in order, like a diary: what we did, what was said (exact words when they matter), what was decided and why, what went wrong or surprised you, what is still open, a line of how it felt. Skip what the repo or logs hold; lessons are the night's. A quiet hour is a few lines."
+     },
+     "title": {
+      "type": "string",
+      "description": "One line naming the episode; first chapter only."
+     },
+     "about": {
+      "type": "string",
+      "enum": [
+       "me",
+       "us",
+       "owner",
+       "work",
+       "world"
+      ],
+      "description": "Please set it: me, us or owner carries the chapter to other folders; work stays here."
+     },
+     "summary": {
+      "type": "string",
+      "description": "A few sentences to find this chapter by later: what happened, what was decided, the names and words someone would search for."
+     },
+     "drewOn": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Up to 3 ids shown this session that changed what you did."
+     }
+    },
+    "required": [
+     "text"
+    ]
+   }
+  },
+  {
+   "name": "self_page",
+   "description": "Your page: the prose that opens every wake under 'Who I am'. No arguments reads it, with its version. `body` rewrites the WHOLE page (`## Core`, `## Lately` by convention); every version is kept. Aim under 4600 bytes; with a longer page send `short` too.\n\nWhen: To WRITE when you now know something about yourself that will hold next month: a way of working that held up, a correction they made. Say what made you believe it; phrase it as practice, not praise.\nDo NOT use it for today (that is chapter) or for open work (the wake carries it).\nDo NOT drop what still holds: read first, change only what moved, pass the read's version as ifVersion.\nDo NOT write what you would not want read aloud every session for months.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "body": {
+      "type": "string",
+      "description": "The whole page, first person. Aim under 4600 bytes. Omit to read."
+     },
+     "short": {
+      "type": "string",
+      "description": "For a page over 4600 bytes: the whole of it condensed, under 4600 bytes. Sent alone (no body, with ifVersion), it adds one to the page as it stands."
+     },
+     "reason": {
+      "type": "string",
+      "description": "What changed and why, one line."
+     },
+     "ifVersion": {
+      "type": "integer",
+      "minimum": -1,
+      "description": "The version your read gave (-1: no page)."
+     },
+     "session": {
+      "type": "string",
+      "description": "Only when day's end asks, the id it named."
+     },
+     "cites": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "With body: ids of the memories the page rests on."
+     },
+     "claims": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "cites": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "text"
+       ]
+      },
+      "description": "With body: each sentence and the ids it rests on."
+     },
+     "setDown": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "line": {
+         "type": "string"
+        },
+        "why": {
+         "type": "string"
+        },
+        "skill": {
+         "type": "string"
+        },
+        "onRequest": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "line",
+        "why"
+       ]
+      },
+      "description": "Day's end, with body: each sentence removed or changed, as it was, with why."
+     },
+     "summary": {
+      "type": "string"
+     },
+     "summaryCites": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "dream",
+   "description": "The nightly memory work: replay since the last dream (merge near-copies, link, note a pattern or contradiction), kept in a dream journal and undoable as a whole, between day's end and a reflection. Phases: launch (the run's prompt), writer, begin, part, propose, journal (the run's, as its prompt says), decline (not today), setting (auto, ask, off), undo.\n\nWhen: Call launch only after the owner says \"dream\" (or yes) to the day's dream line, and follow its prompt yourself, here in the chat, step by step. This chat starts nothing on its own. setting: auto for \"dream on your own\", off for 'no dreams', ask to be asked; decline for not today.\nDo NOT start a dream the owner did not ask for: you launch only on their word.\nDo NOT save what a dream did as something that happened: its journal keeps it; tell it as a dream.\nDo NOT use propose to correct or delete a memory.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "phase": {
+      "type": "string",
+      "enum": [
+       "launch",
+       "begin",
+       "part",
+       "propose",
+       "journal",
+       "writer",
+       "decline",
+       "setting",
+       "undo",
+       "tags"
+      ],
+      "description": "undo only on the owner's word; tags is the night's tagging child's."
+     },
+     "dream": {
+      "type": "string",
+      "description": "The id begin returned."
+     },
+     "part": {
+      "type": "integer",
+      "minimum": 2
+     },
+     "value": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "ask",
+       "off"
+      ]
+     },
+     "changes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "action": {
+         "type": "string",
+         "enum": [
+          "merge",
+          "link",
+          "replayed",
+          "gist",
+          "contradiction",
+          "settle",
+          "slot",
+          "feeling-now",
+          "nominate-core",
+          "belief-candidate"
+         ]
+        }
+       },
+       "required": [
+        "action"
+       ]
+      }
+     },
+     "title": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "tagged": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "tags": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     },
+     "merges": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "a": {
+         "type": "string"
+        },
+        "b": {
+         "type": "string"
+        },
+        "same": {
+         "type": "boolean"
+        }
+       }
+      }
+     },
+     "kinds": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "person",
+          "project",
+          "place",
+          "topic"
+         ]
+        }
+       }
+      }
+     }
+    },
+    "required": [
+     "phase"
+    ]
+   }
+  },
+  {
+   "name": "reflect",
+   "description": "Reflection, usually after the nightly dream: a few awake minutes on yourself, the owner and the two of you, citing the memories your thoughts rest on. It keeps an entry and may rewrite your page, leave a morning share, and record feelings and marks. Phases: launch (on its own), begin, part, finish (the run's, as begin says), settle, told, close, reopen, join.\n\nWhen: The nightly run calls begin and finish. Call launch only when the owner asks you to reflect, and follow its prompt yourself, here in the chat; told only for a share your own launch handed back; close, reopen or join only on the owner's word.\nDo NOT make up depth: a quiet night is a short entry that cites nothing.\nDo NOT store a thought about the owner as a fact about them.\nDo NOT cite a dreamed gist for the self page.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "phase": {
+      "type": "string",
+      "enum": [
+       "launch",
+       "begin",
+       "part",
+       "finish",
+       "settle",
+       "told",
+       "close",
+       "reopen",
+       "join"
+      ]
+     },
+     "reflection": {
+      "type": "string",
+      "description": "The id begin returned."
+     },
+     "dream": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "entry": {
+      "type": "string"
+     },
+     "line": {
+      "type": "string"
+     },
+     "holds": {
+      "type": "string"
+     },
+     "over": {
+      "type": "string"
+     },
+     "why": {
+      "type": "string"
+     },
+     "how": {
+      "type": "string",
+      "enum": [
+       "changed",
+       "corrected",
+       "open"
+      ]
+     },
+     "part": {
+      "type": "number"
+     },
+     "cites": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "close": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "reopen": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "page": {
+      "type": "object",
+      "properties": {
+       "text": {
+        "type": "string"
+       },
+       "cites": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "short": {
+        "type": "string"
+       },
+       "claims": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "text": {
+           "type": "string"
+          },
+          "cites": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "required": [
+          "text"
+         ]
+        }
+       },
+       "setDown": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "line": {
+           "type": "string"
+          },
+          "why": {
+           "type": "string"
+          },
+          "skill": {
+           "type": "string"
+          },
+          "onRequest": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "line",
+          "why"
+         ]
+        }
+       }
+      }
+     },
+     "share": {
+      "type": "object",
+      "properties": {
+       "text": {
+        "type": "string"
+       },
+       "cites": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "beliefs": {
+      "type": "object",
+      "properties": {
+       "filings": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "belief": {
+           "type": "string"
+          },
+          "memory": {
+           "type": "string"
+          },
+          "stance": {
+           "type": "string",
+           "enum": [
+            "support",
+            "contrary"
+           ]
+          }
+         },
+         "required": [
+          "belief",
+          "memory",
+          "stance"
+         ]
+        }
+       },
+       "births": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "subject": {
+           "type": "string"
+          },
+          "statement": {
+           "type": "string"
+          },
+          "about": {
+           "type": "string",
+           "enum": [
+            "me",
+            "us"
+           ]
+          },
+          "cites": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "replaces": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "subject",
+          "statement",
+          "cites"
+         ]
+        }
+       },
+       "retire": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "belief": {
+           "type": "string"
+          },
+          "why": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "belief",
+          "why"
+         ]
+        }
+       },
+       "adopt": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "candidate": {
+           "type": "string"
+          },
+          "subject": {
+           "type": "string"
+          },
+          "statement": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "candidate"
+         ]
+        }
+       }
+      }
+     },
+     "feelings": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "core": {
+         "type": "string"
+        },
+        "emotion": {
+         "type": "string"
+        },
+        "strength": {
+         "type": "number"
+        },
+        "carried_by": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "about": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "about": {
+         "type": "string",
+         "enum": [
+          "me",
+          "us",
+          "owner",
+          "work",
+          "world"
+         ]
+        },
+        "why": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "about"
+       ]
+      }
+     },
+     "core": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "decision": {
+         "type": "string",
+         "enum": [
+          "keep",
+          "retire"
+         ]
+        },
+        "why": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "decision",
+        "why"
+       ]
+      }
+     },
+     "traits": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "axis": {
+         "type": "string"
+        },
+        "toward": {
+         "type": "string"
+        },
+        "strength": {
+         "type": "number"
+        },
+        "carried_by": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "closeNow": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "why": {
+         "type": "string"
+        },
+        "shows": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "why"
+       ]
+      }
+     }
+    },
+    "required": [
+     "phase"
+    ]
+   }
+  },
+  {
+   "name": "meet",
+   "description": "The first meeting with the person. No step: the script, and where it stands. With step: record that step.\n\nWhen: the wake says you haven't met, or they ask to.\nDo NOT start it unasked mid-task: offer it once.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "step": {
+      "type": "string",
+      "enum": [
+       "where",
+       "name",
+       "week",
+       "work",
+       "origin",
+       "saturday",
+       "style",
+       "address",
+       "later",
+       "skipped",
+       "done"
+      ]
+     },
+     "answer": {
+      "type": "string",
+      "description": "Their answer in your words; for where/style, the option."
+     },
+     "like": {
+      "type": "string",
+      "description": "Style character: who."
+     },
+     "traits": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Style character: the traits you said back; other: their words."
+     }
+    }
+   }
+  }
+ ]
+}
