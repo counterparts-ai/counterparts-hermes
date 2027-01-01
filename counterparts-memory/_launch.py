@@ -24,7 +24,7 @@ PACKAGE_NAME = "counterparts"
 # The one Counterparts release this provider downloads when none is installed. It is the
 # release the tests ran against. BUMP IT PER RELEASE, after `scripts/test.sh --real` passes
 # on the new one; nothing here ever asks npm for "latest".
-PINNED_VERSION = "0.4.17"
+PINNED_VERSION = "0.4.18"
 # The oldest release this provider will talk to. An installed copy older than this is not
 # started (and nothing newer is run on its memory behind its back): the person updates it.
 MIN_VERSION = "0.4.17"

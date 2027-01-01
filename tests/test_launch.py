@@ -128,7 +128,7 @@ def installed_copy(folder: Path, bin_dir: Path, version: str) -> None:
 
 
 def test_one_version_is_pinned_and_nothing_asks_for_latest():
-    assert launch.PACKAGE == f"counterparts@{launch.PINNED_VERSION}" == "counterparts@0.4.17"
+    assert launch.PACKAGE == f"counterparts@{launch.PINNED_VERSION}" == "counterparts@0.4.18"
     assert launch.parse_version(launch.MIN_VERSION) <= launch.parse_version(launch.PINNED_VERSION)
     for source in PLUGIN.glob("*.py"):
         code = "\n".join(line.split("#")[0] for line in source.read_text().splitlines())
@@ -141,7 +141,7 @@ def test_a_new_node_uses_npx_with_the_pinned_version_then_offline(memory_dir, he
     fake_bin(bin_dir, "npx")
     found = launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
     assert [f.label for f in found] == ["npx", "npx, offline"]
-    assert found[0].argv[:5] == [str(bin_dir / "npx"), "-y", "-p", "counterparts@0.4.17", "counterparts-mcp"]
+    assert found[0].argv[:5] == [str(bin_dir / "npx"), "-y", "-p", "counterparts@0.4.18", "counterparts-mcp"]
     assert "npm_config_offline" not in found[0].env and found[1].env["npm_config_offline"] == "true"
 
 
@@ -152,7 +152,7 @@ def test_bun_beside_an_old_node_skips_npx(memory_dir, hermetic):
     fake_bin(bin_dir, "npx")
     found = launch.launches(data_dir=str(memory_dir), base_env=env_with_path(bin_dir))
     assert [f.label for f in found] == ["bun x"]  # under an old Node, npm can refuse the package
-    assert found[0].argv[:5] == [str(bin_dir / "bun"), "x", "--package", "counterparts@0.4.17", "counterparts-mcp"]
+    assert found[0].argv[:5] == [str(bin_dir / "bun"), "x", "--package", "counterparts@0.4.18", "counterparts-mcp"]
 
 
 def test_bun_beside_a_new_node_gets_npx_first(memory_dir, hermetic):

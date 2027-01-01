@@ -53,8 +53,8 @@ out["saved_settings"] = json.loads(settings_file.read_text())
 # By default the provider picks its own launcher, as it would for a user. To pin one:
 # REAL_PATH_LAUNCHER=npx (or bunx) scripts/test.sh --real
 PINNED = {
-    "npx": ["npx", "-y", "-p", "counterparts@0.4.17", "counterparts-mcp"],
-    "bunx": ["bun", "x", "--package", "counterparts@0.4.17", "counterparts-mcp"],
+    "npx": ["npx", "-y", "-p", "counterparts@0.4.18", "counterparts-mcp"],
+    "bunx": ["bun", "x", "--package", "counterparts@0.4.18", "counterparts-mcp"],
 }
 if os.environ.get("REAL_PATH_LAUNCHER"):
     settings_file.write_text(json.dumps({**out["saved_settings"], "command": PINNED[os.environ["REAL_PATH_LAUNCHER"]]}))
